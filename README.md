@@ -3,7 +3,7 @@
 **Run a full Linux desktop and Steam on a jailbroken PS5.** Flash a ready-made image to a USB SSD, boot it, play.
 
 ![Firmware 13.60](https://img.shields.io/badge/PS5_firmware-13.60-0070d1)
-![Kernel 7.3.5](https://img.shields.io/badge/kernel-7.3.5-333)
+![Kernel 7.3.8](https://img.shields.io/badge/kernel-7.3.8-333)
 ![KDE Plasma 6.8](https://img.shields.io/badge/KDE_Plasma-6.8-1d99f3)
 ![Wayland](https://img.shields.io/badge/Wayland-yes-2ea44f)
 
@@ -132,6 +132,7 @@ It updates, in order: the **PS5 kernel**, **fixes**, the **Gaming Mode and Steam
 | 1440p @ 60 / 120 / 144 Hz | ✅ (PS5 Slim: 120 / 144 Hz with kernel 7.3.5-pc8fe2 or newer) |
 | 2160p @ 60 Hz | ✅ |
 | 75 Hz and other monitor modes (e.g. 1080p @ 75 Hz) | ✅ with kernel 7.3.5-pc8fe or newer |
+| 1440p @ 120 Hz on TVs that list it as their own timing (e.g. LG OLED) | ✅ with kernel 7.3.8-pc8fe4 or newer (PS5 Fat / Pro) |
 | 2160p @ 120 Hz | Needs an HDMI 2.1 TV (untested) |
 
 **FreeSync / VRR** works at **60 and 120 Hz**, not at 144 Hz (the PS5's HDMI chip doesn't do variable refresh there). First turn on **Adaptive-Sync / FreeSync** in the monitor's own menu. For fast games that already run above 144 fps (CS2, for example), fixed 144 Hz usually feels better.
@@ -184,7 +185,7 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 
 **PS5 Hardware Control:** [NotHavocc](https://github.com/NotHavocc)'s app ([ps5-hwcon-gui](https://github.com/NotHavocc/ps5-hwcon-gui)) shows temperatures, clocks and fan with history charts, and sets the fan, GPU clock, LED colour and more. Open it from the app menu; it asks for your password. Changing the fan curve in it replaces the image's quiet curve until the next restart. Its CPU page works with the CPU frequency driver in kernel 7.3.5-pc8fe3 or newer (see below). For Gaming Mode there's the Decky version, [ps5-hwcon-plugin](https://github.com/NotHavocc/ps5-hwcon-plugin).
 
-**CPU frequency:** from kernel 7.3.5-pc8fe3 (Update PS5 CachyOS installs it) the CPU speeds up and slows down with load like on a PC: `/sys/devices/system/cpu/cpufreq` with the usual governors (default `schedutil`) and a `boost` switch. Boost on (the default with CPU boost installed): every core at 3.5 GHz, for gaming. Boost off: 800 MHz-3.2 GHz with the load, cooler and quieter on the desktop: `echo 0 | sudo tee /sys/devices/system/cpu/cpufreq/boost`. Driver: [`patches/0009`](patches/0009-ps5-cpufreq.patch), PS5 and Slim (not the Pro yet).
+**CPU frequency:** from kernel 7.3.5-pc8fe3 (Update PS5 CachyOS installs it) the CPU speeds up and slows down with load like on a PC: `/sys/devices/system/cpu/cpufreq` with the usual governors (default `schedutil`) and a `boost` switch. Boost on (the default with CPU boost installed): every core at 3.5 GHz, for gaming. Boost off: 800 MHz-3.2 GHz with the load, cooler and quieter on the desktop: `echo 0 | sudo tee /sys/devices/system/cpu/cpufreq/boost`. Driver: `ps5-cpufreq` from ps5-linux-patches ([#87](https://github.com/ps5-linux/ps5-linux-patches/pull/87)), PS5 and Slim, including Slim model 0x48 from kernel 7.3.8-pc8fe4 (not the Pro yet).
 
 **Video:** Firefox and Chrome use hardware video decode. The APU has **no AV1 decode**, so use the enhanced-h264ify extension for YouTube. KDE can't show GPU load; use `nvtop`.
 

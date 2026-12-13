@@ -1,7 +1,8 @@
 Bluetooth: L2CAP: defer security block while link encryption is pending
 
-Base:     linux-7.3.4 + ps5-linux-patches linux.patch at 14728289 (applies
-          with an offset). Origin: QuartConz/ps5-pro-viola-bluetooth patches/0002.
+Base:     linux-7.3.8 + ps5-linux-patches linux.patch at da36fbe (7.3.8 port).
+          In 7.3.8 hci_conn flags is a bitmap (test_bit(.., conn->hcon->flags));
+          before 7.3.6 it was &conn->hcon->flags. Origin: QuartConz/ps5-pro-viola-bluetooth patches/0002.
 File:     net/bluetooth/l2cap_core.c
 License:  GPL-2.0 (same as the file it modifies)
 
@@ -35,7 +36,7 @@ Apply in a kernel tree that already has linux.patch applied:
  
  	/* Check if the ACL is secure enough (if not SDP) */
  	if (psm != cpu_to_le16(L2CAP_PSM_SDP) &&
-+            !test_bit(HCI_CONN_ENCRYPT, &conn->hcon->flags) &&
++            !test_bit(HCI_CONN_ENCRYPT, conn->hcon->flags) &&
 +            conn->hcon->key_type != 0xff &&
 +            (conn->info_state & L2CAP_INFO_FEAT_MASK_REQ_DONE)) {
 +                BT_DBG("conn %p encryption pending, deferring psm 0x%2.2x",

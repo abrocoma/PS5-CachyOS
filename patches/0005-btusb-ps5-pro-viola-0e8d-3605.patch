@@ -1,9 +1,10 @@
 btusb: PS5 Pro (Viola) internal MediaTek Bluetooth 0e8d:3605
 
-Base:     linux-7.3.4 + ps5-linux-patches linux.patch at 14728289 (the
-          7.3.4-p1472 kernel of this repo). Apply after linux.patch:
+Base:     linux-7.3.8 + ps5-linux-patches linux.patch at da36fbe, ported to
+          7.3.8 (the 7.3.8-pc8fe4 kernel of this repo; the ported linux.patch
+          is attached to its release). Apply after linux.patch:
           patch -p1 < 0005-btusb-ps5-pro-viola-0e8d-3605.patch
-File:     drivers/bluetooth/btusb.c
+File:     drivers/bluetooth/btusb_main.c (btusb.c before Linux 7.3.6)
 License:  GPL-2.0 (same as the file it modifies)
 Origin:   QuartConz/ps5-pro-viola-bluetooth, patches/0001 v1.6 (GPL-2.0),
           ported to this tree: alloc_ctrl_urb() here sets wIndex directly,
@@ -41,8 +42,8 @@ kernel rebuilt from KERNEL-SOURCE.md: one hci0 on the PS5 OS address,
 powered at boot; a DualSense paired in PS5 OS reconnects in Linux with the
 imported pairing.
 
---- a/drivers/bluetooth/btusb.c
-+++ b/drivers/bluetooth/btusb.c
+--- a/drivers/bluetooth/btusb_main.c
++++ b/drivers/bluetooth/btusb_main.c
 @@ -39,6 +39,41 @@
  
  static struct usb_driver btusb_driver;

@@ -1,0 +1,44 @@
+From: abrocoma
+Subject: [PATCH] hdmi: FLAVA3 1440p above 340 MHz with any sync polarity
+
+TVs such as LG OLEDs (C4) list 2560x1440 @ 120 Hz as a DTD with +H +V sync
+(497.75 MHz, no VIC). FLAVA3 only offered 1440p manual timings that were
+exactly +H -V, so the mode never showed up. 1440p above 340 MHz now takes any
+single hsync/vsync polarity, like every other manual timing since 0007: the
+GPU stream to the bridge is still sent as +H -V (isHdmiManualMode). 1440p up
+to 340 MHz and VERDE are unchanged.
+
+Base: linux-7.3.8 + ps5-linux-patches da36fbe (7.3.8 port) + 0005-0008.
+
+---
+diff --git a/drivers/ps5/hdmi.c b/drivers/ps5/hdmi.c
+index d221b1c9c..d2c18872d 100755
+--- a/drivers/ps5/hdmi.c
++++ b/drivers/ps5/hdmi.c
+@@ -1428,19 +1428,19 @@ static bool hasPlainSyncFlags(const struct drm_display_mode *mode)
+ }
+ 
+ /*
+- * Outside 1440p a manual timing may come with any sync polarity: the GPU stream
+- * to the bridge is sent as +hsync -vsync for these modes (isHdmiManualMode), which
+- * is what FLAVA3 takes for manual timings.
++ * A manual timing may come with any sync polarity: the GPU stream to the bridge
++ * is sent as +hsync -vsync for these modes (isHdmiManualMode), which is what
++ * FLAVA3 takes for manual timings. TVs such as LG OLEDs list 1440p120 as +H +V.
+  */
+ static bool isManualMode(const struct drm_display_mode *mode)
+ {
+-	/* 1440p */
+-	if (mode->hdisplay == 2560 && mode->vdisplay == 1440)
+-		return isManualTiming(mode) && mode->clock > 340000;
+-
+ 	if (!hasPlainSyncFlags(mode) || !isTimingValid(mode))
+ 		return false;
+ 
++	/* 1440p */
++	if (mode->hdisplay == 2560 && mode->vdisplay == 1440)
++		return mode->clock > 340000;
++
+ 	/* Above 297 MHz is untested outside 1440p: opt-in only. */
+ 	return (mode->clock <= 297000 || READ_ONCE(extended_tmds)) &&
+ 	       !drm_match_cea_mode(mode);
