@@ -15,7 +15,10 @@
 #     per screen; games see the real refresh rate. Replaces the old "Gaming Mode Refresh Rate" icon.
 #   - HDR in Gaming Mode (quick menu -> Performance -> Enable HDR) on the PS5 Fat and Pro (FLAVA3 HDMI chip).
 #     PS5 Slim (VERDE) keeps sRGB output without HDR.
-#   - "12-bit Colour" desktop icon (sets the colour resolution to 12 bits, needed for HDR at 4K).
+#   - 12-bit colour on by default in KDE on FLAVA3 (needed for HDR at 4K), set once at the next
+#     login. Replaces the old "12-bit Colour" desktop icon. PS5 Slim stays on 8 bits.
+#   - Steam's "Check for updates" in Gaming Mode answers "up to date" instead of an error.
+#   - On-screen keyboard on the KDE lock screen (Plasma Keyboard), if no other one is chosen.
 #   - Faster DualSense reconnects (Bluetooth fast connectable).
 #   - PS5 OS pairing import (ps5-bt-sync): controllers paired in PS5 OS also work in Linux, with a
 #     loader that exports them.
@@ -35,7 +38,11 @@ SHA_1119=49d2fce011746602c4669624afa078748cb7da07d83fd83a52adee4555b616b5   # 20
 SHA_NEW=e0f8569765df67f4490fe28d3ca99d1b41d8054762909b1c3a991e131e7ad9b4    # + refresh rate in Steam, HDR (FLAVA3), WSI
 SRGB_LUA_NAME=ps5-display.lua   # gamescope sRGB override in ~/.config/gamescope/scripts (needed on VERDE)
 MENU=/usr/local/bin/ps5-gaming-mode-refresh
-BIT12=/usr/local/bin/ps5-12bit-colour
+BIT12=/usr/local/bin/ps5-12bit-colour            # the old icon's script, removed now
+BIT12_ONCE=/usr/local/bin/ps5-12bit-default
+BIT12_AUTO=/etc/xdg/autostart/ps5-12bit-default.desktop
+STEAM_HELP=/usr/bin/steamos-polkit-helpers   # steamos-update, jupiter-biosupdate
+VKBD=/usr/share/applications/org.kde.plasma.keyboard.desktop
 SYS_STEAM=/usr/share/applications/steam.desktop
 SHADER_LINE="unShaderBackgroundProcessingThreads 16"   # PS5: 8 cores / 16 threads on every model
 URL=https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts/update-extras.sh
@@ -87,6 +94,11 @@ steam_icons() {
 	done
 }
 
+# KDE settings of the desktop user (kwinrc, group Wayland)
+kwin_get() { su "$U" -s /bin/sh -c 'kreadconfig6 --file kwinrc --group Wayland --key "$1"' _ "$1" 2>/dev/null; }
+kwin_set() { su "$U" -s /bin/sh -c 'kwriteconfig6 --file kwinrc --group Wayland --key "$1" "$2"' _ "$1" "$2"; }
+kwin_del() { su "$U" -s /bin/sh -c 'kwriteconfig6 --file kwinrc --group Wayland --key "$1" --delete' _ "$1"; }
+
 # get <path>: download files/<path> from this repo to /<path>
 get() {
 	mkdir -p "$(dirname "/$1")"
@@ -130,6 +142,18 @@ if [ "${1:-}" = "--rollback" ]; then
 		[ -f "$f.bak-extras" ] && grep -qs ps5-splash "$f" && mv "$f.bak-extras" "$f" && echo "Switch picture removed from $f."
 	done
 	rm -rf /usr/local/bin/ps5-splash /usr/local/share/ps5-splash
+	if [ -f "$BIT12_AUTO" ]; then
+		rm -f "$BIT12_AUTO" "$BIT12_ONCE" "$H/.config/ps5-12bit-default-done"
+		echo "12-bit colour default removed (the current setting stays, see System Settings -> Display)."
+	fi
+	for f in "$STEAM_HELP/steamos-update" "$STEAM_HELP/jupiter-biosupdate"; do
+		if grep -qs 'PS5-CachyOS update-extras' "$f"; then rm -f "$f"; echo "Steam update-check helper removed: $f"; fi
+	done
+	rmdir "$STEAM_HELP" 2>/dev/null || true
+	if [ -f "$H/.config/ps5-lock-keyboard" ]; then
+		[ "$(kwin_get InputMethod)" = "$VKBD" ] && kwin_del InputMethod && echo "Lock-screen keyboard removed."
+		rm -f "$H/.config/ps5-lock-keyboard"
+	fi
 	if [ -f "$BTCONF.bak-extras" ]; then
 		mv "$BTCONF.bak-extras" "$BTCONF" && echo "Bluetooth settings restored (fast connectable off)."
 	fi
@@ -351,33 +375,71 @@ if [ -f "$MENU" ]; then
 	echo "Gaming Mode Refresh Rate icon removed: choose the refresh rate in Steam -> Settings -> Display."
 fi
 
-echo "Installing the 12-bit colour script..."
-	cat > "$BIT12" <<'PS5EOF'
-#!/bin/sh
-# Set KDE's colour resolution for the PS5 HDMI output (DP-1) to 12 bits (needed for HDR at 4K).
-if kscreen-doctor output.DP-1.maxbpc.12 >/dev/null 2>&1; then
-    notify-send -i preferences-desktop-display "12-bit colour" "Colour resolution set to 12 bits. HDR now also works at 4K."
+# 12-bit colour: the boot service already sends 12 bits on FLAVA3, but KDE has its own limit per
+# screen. Raise it once per user at the next KDE login; a later choice of the user is kept.
+rm -f "$BIT12" "$DESK/12bit-colour.desktop"
+if [ "$IC" = VERDE ]; then
+	echo "12-bit colour: not used on PS5 Slim (VERDE HDMI chip)."
 else
-    notify-send -i dialog-error "12-bit colour" "Could not set 12-bit colour on DP-1. 12-bit colour is not supported on PS5 Slim (VERDE HDMI chip)."
-fi
+	cat > "$BIT12_ONCE" <<'PS5EOF'
+#!/bin/sh
+# PS5-CachyOS: set KDE's colour resolution to 12 bits once (FLAVA3 HDMI chip only).
+done="$HOME/.config/ps5-12bit-default-done"
+[ -e "$done" ] && exit 0
+ic=$(dmesg 2>/dev/null | sed -n 's/.*HDMI IC Type \[\([A-Za-z0-9]*\)\].*/\1/p' | head -1)
+[ -n "$ic" ] || ic=$(journalctl -k -b 2>/dev/null | sed -n 's/.*HDMI IC Type \[\([A-Za-z0-9]*\)\].*/\1/p' | head -1)
+[ "$ic" = FLAVA3 ] || exit 0
+# right after login the screen may not be listed yet
+for i in 1 2 3 4 5 6; do
+	if kscreen-doctor -o 2>/dev/null | grep -q 'DP-1' && kscreen-doctor output.DP-1.maxbpc.12 >/dev/null 2>&1; then
+		mkdir -p "$HOME/.config" && : > "$done"
+		exit 0
+	fi
+	sleep 5
+done
+exit 1
 PS5EOF
-chmod 755 "$BIT12"
-
-echo "Adding the desktop icons to $DESK..."
-udir "$DESK"
-	cat > "$DESK/12bit-colour.desktop" <<'PS5EOF'
+	chmod 755 "$BIT12_ONCE"
+	mkdir -p "$(dirname "$BIT12_AUTO")"
+	cat > "$BIT12_AUTO" <<PS5EOF
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=12-bit Colour
-Comment=Set the display's colour resolution to 12 bits (needed for HDR at 4K). Not supported on PS5 Slim (VERDE HDMI chip)
-Exec=/usr/local/bin/ps5-12bit-colour
-Icon=preferences-desktop-display
-Terminal=false
-Categories=Settings;
+Name=PS5 12-bit colour (once)
+Exec=$BIT12_ONCE
+OnlyShowIn=KDE;
+NoDisplay=true
 PS5EOF
-chown "$U:" "$DESK/12bit-colour.desktop"
-chmod 755 "$DESK/12bit-colour.desktop"
+	echo "12-bit colour: on by default from the next KDE login (PS5 Fat and Pro)."
+fi
+
+# Steam's "Check for updates" runs these two helpers (system, then BIOS) and shows an error if
+# one is missing. steamos-update: 7 = no update; jupiter-biosupdate: 0 = nothing to do.
+mkdir -p "$STEAM_HELP"
+helper() { # helper <name> <exit code>
+	[ -e "$STEAM_HELP/$1" ] && return 0
+	cat > "$STEAM_HELP/$1" <<PS5EOF
+#!/bin/sh
+# PS5-CachyOS update-extras: no SteamOS or BIOS updates here, so tell Steam there is none.
+for a in "\$@"; do [ "\$a" = --supports-duplicate-detection ] && exit 0; done
+exit $2
+PS5EOF
+	chmod 755 "$STEAM_HELP/$1"
+}
+helper steamos-update 7
+helper jupiter-biosupdate 0
+echo "Steam update check: helpers installed."
+
+# Lock screen: KDE only offers an on-screen keyboard when one is chosen. Keep the user's own choice.
+if [ ! -f "$VKBD" ] || ! command -v kwriteconfig6 >/dev/null 2>&1; then
+	echo "Lock-screen keyboard: skipped (plasma-keyboard isn't installed)."
+elif [ -n "$(kwin_get InputMethod)" ]; then
+	echo "Lock-screen keyboard: an on-screen keyboard is already chosen (kept)."
+elif [ -f "$H/.config/ps5-lock-keyboard" ]; then
+	echo "Lock-screen keyboard: switched off by you (kept)."
+elif kwin_set InputMethod "$VKBD"; then
+	su "$U" -s /bin/sh -c ': > "$1"' _ "$H/.config/ps5-lock-keyboard"
+	echo "Lock-screen keyboard: on from the next login."
+fi
 
 # Bluetooth: fast connectable (page scan every 160 ms instead of 1.28 s), so a DualSense
 # reconnects in about a second. On the PS5 Pro it's needed, because PS5 OS's Bluetooth
@@ -479,7 +541,9 @@ echo "  - Desktop Steam on the same client build as Gaming Mode (restart Steam i
 echo "  - Faster shader pre-caching (all 16 threads)."
 echo "  - Refresh rate in Steam -> Settings -> Display (also live, in Gaming Mode)."
 echo "  - HDR in Gaming Mode (quick menu -> Performance) on the PS5 Fat and Pro."
-echo "  - 12-bit Colour icon on the desktop."
+echo "  - 12-bit colour by default in KDE on the PS5 Fat and Pro (from the next login)."
+echo "  - No more error from Steam's \"Check for updates\" in Gaming Mode."
+echo "  - An on-screen keyboard on the lock screen (from the next login)."
 echo "  - Faster DualSense reconnects, and controllers paired in PS5 OS also work in Linux"
 echo "    (with a loader that exports pairings; a device used in both should be paired in PS5 OS)."
 echo "  - A picture instead of text while switching between Gaming Mode and the desktop."

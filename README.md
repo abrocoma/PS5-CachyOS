@@ -119,7 +119,7 @@ It updates, in order: the **PS5 kernel**, **fixes**, the **Gaming Mode and Steam
 <summary>Single steps and what they change</summary>
 
 - **Kernel only:** `curl -fsSL https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts/update-kernel.sh | sudo sh`. Replaces `/boot/efi/bzImage` + `initrd.img` (old ones kept as `.bak`) and the modules, incl. the Wi-Fi driver. FreeSync and 1080p 144 Hz also need `hdmi.vrr=1 hdmi.extended_tmds=1` in `cmdline.txt`. Booting from USB with root on an M.2 drive works too.
-- **Gaming Mode and Steam extras only:** `curl -fsSL https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts/update-extras.sh | sudo sh`. Stops Steam from "updating" on every switch between Gaming Mode and the desktop, adds the performance overlay, makes shader pre-caching use all 16 threads, lets you pick the refresh rate in Steam's own display settings, turns on HDR in Gaming Mode (PS5 Fat), and adds the **12-bit Colour** icon. Changed files are kept as `.bak-extras`; a launcher you edited yourself is left alone (`--force` replaces it).
+- **Gaming Mode and Steam extras only:** `curl -fsSL https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts/update-extras.sh | sudo sh`. Stops Steam from "updating" on every switch between Gaming Mode and the desktop, adds the performance overlay, makes shader pre-caching use all 16 threads, lets you pick the refresh rate in Steam's own display settings, turns on HDR in Gaming Mode (PS5 Fat), sets 12-bit colour by default (PS5 Fat and Pro), fixes the error from Steam's "Check for updates" in Gaming Mode, and adds an on-screen keyboard to the lock screen. Changed files are kept as `.bak-extras`; a launcher you edited yourself is left alone (`--force` replaces it).
 - **Kernel headers** (to build extra drivers with DKMS, e.g. `xone` for the Xbox Wireless Adapter): `curl -fsSL https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts/update-kernel.sh | sudo sh -s -- --headers`. Puts the build files at `/usr/lib/modules/<kernel>/build` and builds your DKMS drivers. Later kernel updates install new headers by themselves.
 - **Undo** each one: the same line with `| sudo sh -s -- --rollback` at the end.
 </details>
@@ -155,7 +155,7 @@ The same menu has the **Performance Overlay Level** (fps, CPU/GPU load, temperat
 
 ### HDR and colour
 
-**Desktop HDR:** **System Settings → Display → Enable HDR**. HDR at 4K needs 12-bit colour: click the **12-bit Colour** icon. 
+**Desktop HDR:** **System Settings → Display → Enable HDR**. HDR at 4K needs 12-bit colour, which is on by default on the PS5 Fat and Pro.
 
 **HDR in Gaming Mode** (PS5 Fat and Pro / FLAVA3): turn on HDR in the monitor's menu if it has a setting for it, then quick menu → **Performance** → **Enable HDR**. Steam's SDR brightness slider works too. The PS5 Slim keeps sRGB output without HDR, because HDR signalling gives a black screen on its HDMI chip.
 
@@ -165,7 +165,7 @@ The same menu has the **Performance Overlay Level** (fps, CPU/GPU load, temperat
 
 ## 7. Extras: boost, fan and video
 
-**Update PS5 CachyOS** (the desktop icon, [section 5](#5-updating)) offers the extras at the end that aren't installed yet, one key each: CPU **boost**, **Cloudflare DNS**, the **Xbox Wireless Adapter** driver and the **PS5 Hardware Control** app.
+**Update PS5 CachyOS** (the desktop icon, [section 5](#5-updating)) offers the extras at the end that aren't installed yet, one key each: CPU **boost**, **Cloudflare DNS**, the **Xbox Wireless Adapter** driver, the **PS5 Hardware Control** app and a set of **KDE apps** (Kate, KDE Connect, Ark, Gwenview, Okular).
 
 On the official ps5-linux image, use `install.sh` instead ([docs/advanced.md](docs/advanced.md#using-the-official-image-instead)).
 

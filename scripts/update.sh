@@ -10,14 +10,16 @@
 #   2. Fixes:            12-bit colour script only on FLAVA3 (PS5 Slim / VERDE got a colour tint)
 #   3. update-extras.sh   Gaming Mode launcher (refresh rate in Steam, HDR on PS5 Fat/Pro, no Steam
 #                         update loop, performance overlay), desktop Steam -steamos3 override,
-#                         16-thread shader pre-caching, "12-bit Colour" icon
+#                         16-thread shader pre-caching, 12-bit colour default,
+#                         lock-screen keyboard
 #   4. FreeSync + 1080p 144 Hz boot options (asks first)
 #   5. quiet-fan.sh       quieter fan curve + SoC Temp in the panel (asks first, default no)
 #   6. Updater:           "Update PS5 CachyOS" icon (runs this script) + a daily check that
 #                         shows a notification when a newer kernel is out
 #   7. System packages:   pacman -Syu + flatpak update + lists new .pacnew files (asks first)
 #   Then optional extras not yet installed (one key each): CPU boost (ps5-linux-tools),
-#   Cloudflare DNS, Xbox Wireless Adapter driver, PS5 Hardware Control app (NotHavocc).
+#   Cloudflare DNS, Xbox Wireless Adapter driver, PS5 Hardware Control app (NotHavocc),
+#   KDE apps (Kate, KDE Connect, Ark, Gwenview, Okular).
 # Steps 1-6 keep backups, so --rollback undoes them (package updates in step 7 can't be undone).
 set -u
 
@@ -50,6 +52,17 @@ run() { s=$1; shift; printf '\n===== %s =====\n' "$s" >> "$LOG"; "$@" >> "$LOG" 
 out() { awk -v m="===== $1 =====" '$0 == m { b = ""; on = 1; next } /^===== / { on = 0 } on { b = b $0 "\n" } END { printf "%s", b }' "$LOG"; }
 # the last lines of a failed step, under its line
 why() { out "$1" | grep -v '^[[:space:]]*$' | tail -n 6 | sed "s/^/      $DIM/; s/\$/$OFF/"; }
+# pacman's progress from the log, on the step's line, until it's killed (only in a terminal)
+pkg_progress() {
+	while sleep 1; do
+		out Packages | awk '
+			/^Packages \(/ { split($2, a, /[()]/); t = a[2] }
+			/^ .* downloading\.\.\.$/ && t { d++ }
+			/^(upgrading|installing|reinstalling|downgrading) .*\.\.\.$/ { i++; p = $2; sub(/\.\.\.$/, "", p) }
+			END { if (i) print "installing " i "/" t ": " p; else if (d) print "downloading " d "/" t }' |
+		while IFS= read -r m; do busy "System packages" "$(printf '%.60s' "$m")"; done
+	done
+}
 # The header: title and intro on the left, PS5 logo and this console's info on the right.
 # Narrow windows: no logo; very narrow: the info goes under the title.
 header() {
@@ -263,7 +276,8 @@ T0=$(date +%s)
 # keep sudo alive through long steps
 ( while sleep 50; do sudo -n -v 2>/dev/null || exit 0; done ) &
 KEEP=$!
-trap 'kill $KEEP 2>/dev/null' EXIT
+PROG=
+trap 'kill $KEEP $PROG 2>/dev/null' EXIT
 mkdir -p "$HOME/.cache"
 echo "PS5 CachyOS update, $(date)" > "$LOG"
 echo
@@ -346,7 +360,11 @@ if run Updater install_updater; then ok "Updater" "icon and daily check"; else b
 # 7. System packages and apps
 if ask "Update system packages and apps now? Takes a few minutes." y; then
 	busy "System packages" "updating (a few minutes)"
-	if run Packages sudo pacman -Syu --noconfirm --needed mangohud lib32-mangohud; then
+	PROG=
+	if [ -n "$CL" ]; then pkg_progress & PROG=$!; fi
+	run Packages sudo pacman -Syu --noconfirm --needed mangohud lib32-mangohud; rc=$?
+	[ -n "$PROG" ] && { kill "$PROG" 2>/dev/null; wait "$PROG" 2>/dev/null; }
+	if [ "$rc" = 0 ]; then
 		n=$(out Packages | sed -n 's/^Packages (\([0-9]*\)).*/\1/p' | head -1)
 		tot=$(pacman -Qq 2>/dev/null | grep -c .)
 		if [ -n "$n" ]; then ok "System packages" "$n updated ($tot installed)"; else ok "System packages" "up to date ($tot installed)"; fi
@@ -386,15 +404,18 @@ fi
 # kernels with ps5-linux-patches 730b80e+ run the fan themselves (hwmon ps5_fan); ps5fan would override that
 kfan()     { grep -qx ps5_fan /sys/class/hwmon/hwmon*/name 2>/dev/null; }
 has_boost() { systemctl is-enabled -q ps5boost 2>/dev/null; }
+# only the connections in use: an old, unused profile without it shouldn't bring the question back
 has_dns() {
 	n=0
-	for c in $(nmcli -t -f UUID,TYPE con show 2>/dev/null | grep -E ':(802-3-ethernet|802-11-wireless)$' | cut -d: -f1); do
+	for c in $(nmcli -t -f UUID,TYPE con show --active 2>/dev/null | grep -E ':(802-3-ethernet|802-11-wireless)$' | cut -d: -f1); do
 		nmcli -g ipv4.dns con show "$c" | grep -q '1\.1\.1\.1' || return 1
 		n=1
 	done
 	[ $n = 1 ]
 }
 has_xbox() { pacman -Q xone-dkms >/dev/null 2>&1; }
+KDE_APPS="kate kdeconnect ark gwenview okular"
+has_apps() { pacman -Q $KDE_APPS >/dev/null 2>&1; }
 has_hwcon() { [ -x /usr/local/bin/ps5-hwcon-gui ]; }
 # ps5-linux-tools builds ps5_control with make + a C compiler; the image has neither
 boost_step() {
@@ -439,6 +460,7 @@ while :; do
 	has_dns   || { menu="$menu\n    [d]  Faster website loading (Cloudflare DNS 1.1.1.1)"; keys="$keys d"; }
 	has_xbox  || { menu="$menu\n    [x]  Xbox Wireless Adapter driver (USB dongle for Xbox controllers)"; keys="$keys x"; }
 	has_hwcon || { menu="$menu\n    [h]  PS5 Hardware Control app by NotHavocc (fan, temps, GPU, LED)"; keys="$keys h"; }
+	has_apps  || { menu="$menu\n    [k]  KDE apps: Kate, KDE Connect, Ark, Gwenview, Okular"; keys="$keys k"; }
 	# "b, d or x" from the keys still on offer
 	keylist=$(echo $keys | sed 's/ /, /g; s/\(.*\), /\1 or /')
 	[ -n "$menu" ] || break
@@ -464,6 +486,9 @@ while :; do
 	h|H)
 		busy "PS5 Hardware Control" "downloading and installing (1-3 min)"
 		if run Hwcon hwcon_step; then ok "PS5 Hardware Control" "installed: app menu, PS5 Hardware Control"; else bad "PS5 Hardware Control" "failed"; why Hwcon; break; fi ;;
+	k|K)
+		busy "KDE apps" "installing (1-2 min)"
+		if run KDEapps sudo pacman -S --needed --noconfirm $KDE_APPS; then ok "KDE apps" "installed"; else bad "KDE apps" "failed"; why KDEapps; break; fi ;;
 	*) break ;;
 	esac
 done

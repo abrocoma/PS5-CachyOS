@@ -101,7 +101,7 @@ When you're done, `rm -rf ~/kernel` frees the 15 GB.
 | `scripts/fix-black-screen.sh` | TTY switch + link re-lock + double hotplug | [8](../README.md#black-screen) |
 | `scripts/update.sh` | Updates an existing install in one go (kernel, fixes, Gaming Mode/Steam extras, FreeSync, optional fan curve, updater icon + daily check, system packages + Flatpaks), `--rollback` to undo steps 1–6 | [5](../README.md#5-updating) |
 | `scripts/update-kernel.sh` | Installs the newest PS5 kernel without reflashing, `--rollback` to undo | [5](../README.md#5-updating) |
-| `scripts/update-extras.sh` | Adds the Gaming Mode and Steam extras (no Steam update loop, desktop `-steamos3`, performance overlay, 16-thread shader pre-caching, refresh rate in Steam, HDR in Gaming Mode on FLAVA3, 12-bit colour icon), `--rollback` to undo | [5](../README.md#5-updating) |
+| `scripts/update-extras.sh` | Adds the Gaming Mode and Steam extras (no Steam update loop, desktop `-steamos3`, performance overlay, 16-thread shader pre-caching, refresh rate in Steam, HDR in Gaming Mode on FLAVA3, 12-bit colour by default, Steam update-check fix, lock-screen keyboard), `--rollback` to undo | [5](../README.md#5-updating) |
 | `kernel/ps5-kernel-*.tar.zst` | Newest PS5 kernel + modules for `update-kernel.sh`, with `.sha256` | [5](../README.md#5-updating) |
 | `scripts/quiet-fan.sh` | Quieter fan curve + SoC temperature in the panel, `--remove` to undo | [7](../README.md#7-extras-boost-fan-and-video) |
 | `files/usr/local/bin/dp-link-lock` | Locks the display link to 4 lanes HBR3 | [8](../README.md#black-screen) |
