@@ -1,0 +1,60 @@
+From 9069687a725772e87c82d041bc618076ae222a46 Mon Sep 17 00:00:00 2001
+From: abrocoma <abrocoma@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 21:17:27 -0100
+Subject: [PATCH] ps5: cpufreq: keep the policy when a core comes back online
+ (rest mode)
+
+After rest mode the secondary CPUs come back one by one. Without ->online
+the first thread of a core re-ran ->init() while its SMT sibling was still
+offline, so the policy lost the sibling and cpufreq_online() warned for
+CPUs 3, 5, ... 15. ->online/->offline keep the policy as it was, and the
+next P-state request is sent again in case the SMU reset the core.
+
+---
+ drivers/ps5/ps5-cpufreq.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/drivers/ps5/ps5-cpufreq.c b/drivers/ps5/ps5-cpufreq.c
+index 3342aa24d..e4abc5aae 100644
+--- a/drivers/ps5/ps5-cpufreq.c
++++ b/drivers/ps5/ps5-cpufreq.c
+@@ -114,6 +114,30 @@ static int ps5_cpufreq_init(struct cpufreq_policy *policy)
+ 	return 0;
+ }
+ 
++/*
++ * A core coming back (CPU hotplug, rest mode): keep the policy as it was.
++ * Without these, the core re-runs ->init() while its SMT sibling is still
++ * offline, and the policy loses the sibling (cpufreq_online() warning).
++ */
++static int ps5_cpufreq_online(struct cpufreq_policy *policy)
++{
++	unsigned int core = topology_core_id(policy->cpu);
++
++	if (core >= PS5_NUM_CORES)
++		return -ENODEV;
++
++	guard(mutex)(&ps5_cpufreq_lock);
++	/* The SMU may have reset the core (rest mode): send the next request again. */
++	ps5_core_sent[core] = -1;
++	policy->cur = ps5_core_khz[core];
++	return 0;
++}
++
++static int ps5_cpufreq_offline(struct cpufreq_policy *policy)
++{
++	return 0;
++}
++
+ static int ps5_cpufreq_set_boost(struct cpufreq_policy *policy, int state)
+ {
+ 	unsigned int core;
+@@ -149,6 +173,8 @@ static struct cpufreq_driver ps5_cpufreq_driver = {
+ 	.target_index	= ps5_cpufreq_target_index,
+ 	.get		= ps5_cpufreq_get,
+ 	.init		= ps5_cpufreq_init,
++	.online		= ps5_cpufreq_online,
++	.offline	= ps5_cpufreq_offline,
+ 	.set_boost	= ps5_cpufreq_set_boost,
+ };
+ 

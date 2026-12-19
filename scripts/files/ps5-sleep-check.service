@@ -1,0 +1,10 @@
+[Unit]
+Description=PS5: offer Sleep only with rest mode
+Before=display-manager.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ps5-sleep-check
+
+[Install]
+WantedBy=multi-user.target

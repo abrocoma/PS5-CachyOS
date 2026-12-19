@@ -1,0 +1,9 @@
+#!/bin/sh
+# PS5: after a wake from rest mode, switch to another VT and back so the display is set up
+# again (some modes, e.g. 1440p at 144 Hz, otherwise stay white). Delete this file to undo.
+# Runs as its own transient unit: background jobs of this hook would be killed when
+# systemd-suspend.service ends.
+[ "$1" = post ] || exit 0
+systemd-run --quiet --collect --unit=ps5-vt-refresh --on-active=1 \
+	/bin/sh -c 'vt=$(fgconsole) || exit 0; o=2; [ "$vt" = 2 ] && o=3; chvt $o; sleep 0.5; chvt $vt'
+exit 0

@@ -7,7 +7,7 @@
 ![KDE Plasma 6.8](https://img.shields.io/badge/KDE_Plasma-6.8-1d99f3)
 ![Wayland](https://img.shields.io/badge/Wayland-yes-2ea44f)
 
-![KDE "About this System" on the PS5: kernel 7.3.5-pc8fe3, KDE Plasma 6.8.3, Qt 6.12.1 on Wayland, 16 × AMD Custom Zen 2 (Oberon), 14.1 GiB RAM](images/about-this-system-pc8fe3.png)
+![KDE "About this System" on the PS5: kernel 7.3.8-pc8fe5, KDE Plasma 6.8.4, Qt 6.12.1 on Wayland, 16 × AMD Custom Zen 2 (Oberon), 8.3 GiB RAM (6 GB set as VRAM)](images/about-this-system-pc8fe5.png)
 
 **Tested on** a PS5 launch model Digital Edition (CFI-1016B), firmware 13.60, [ps5-linux-loader](https://github.com/ps5-linux/ps5-linux-loader) (build `badfe48`, attached to the [latest release](https://github.com/abrocoma/PS5-CachyOS/releases/latest)), a 1 TB USB-C SSD, a 1440p 144 Hz monitor and a 4K 60 Hz TV. The image is built on the official [ps5-linux CachyOS image](https://github.com/ps5-linux/ps5-linux-image), see [Credits](#credits).
 
@@ -109,9 +109,9 @@ On an older install without that icon, run this once on the desktop as your norm
 curl -fsSL https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts/update.sh | sh
 ```
 
-![The PS5 CachyOS Updater: console info at the top, one line per step, all done in 1 min 21 s](images/updater-pc8fe.png)
+![The PS5 CachyOS Updater: console info at the top, one line per step including rest mode, all done in 57 s](images/updater-pc8fe5.png)
 
-It updates, in order: the **PS5 kernel**, **fixes**, the **Gaming Mode and Steam extras**, **FreeSync and 1080p 144 Hz** (asks), the **quiet fan curve** (asks, default no), the **update icon** with a daily check for new kernels, and finally **all system packages and Flatpak apps** (asks). Restart afterwards if the kernel changed.
+It updates, in order: the **PS5 kernel**, **fixes**, the **Gaming Mode and Steam extras**, **FreeSync and 1080p 144 Hz** (asks), **rest mode** (asks, default no, see [Rest mode](#rest-mode)), the **quiet fan curve** (asks, default no), the **update icon** with a daily check for new kernels, and finally **all system packages and Flatpak apps** (asks). Restart afterwards if the kernel changed.
 
 **Undo:** the same line with `| sh -s -- --rollback` at the end. Package updates can't be undone.
 
@@ -188,6 +188,18 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 **CPU frequency:** from kernel 7.3.5-pc8fe3 (Update PS5 CachyOS installs it) the CPU speeds up and slows down with load like on a PC: `/sys/devices/system/cpu/cpufreq` with the usual governors (default `schedutil`) and a `boost` switch. Boost on (the default with CPU boost installed): every core at 3.5 GHz, for gaming. Boost off: 800 MHz-3.2 GHz with the load, cooler and quieter on the desktop: `echo 0 | sudo tee /sys/devices/system/cpu/cpufreq/boost`. Driver: `ps5-cpufreq` from ps5-linux-patches ([#87](https://github.com/ps5-linux/ps5-linux-patches/pull/87)), PS5 and Slim, including Slim model 0x48 from kernel 7.3.8-pc8fe4 (not the Pro yet).
 
 **Video:** Firefox and Chrome use hardware video decode. The APU has **no AV1 decode**, so use the enhanced-h264ify extension for YouTube. KDE can't show GPU load; use `nvtop`.
+
+### Rest mode
+
+**Experimental**, from kernel 7.3.8-pc8fe5. **Sleep** puts the PS5 into rest mode with your session kept (open apps and games stay), like PS5 OS does. Wake it with the **power button** or the **PS button** on a DualSense; the light bar turns orange while it rests. It comes from ps5-linux-patches ([#95](https://github.com/ps5-linux/ps5-linux-patches/pull/95), [#96](https://github.com/ps5-linux/ps5-linux-patches/pull/96)).
+
+- **PS5 system software:** 11.20, 12.00, 13.20 and 13.60 only (tested here on a launch model with 13.60, upstream on 11.20, 12.00 and 13.20). Other versions don't get rest mode.
+- **Turn it on:** Update PS5 CachyOS asks (default no), or add `S3_RESUME_ENABLED=1` to the end of the line in `/boot/efi/cmdline.txt`, then restart. Check: `cat /sys/power/mem_sleep` shows `[deep]`.
+- **Sleep** appears in the KDE menu and in Steam's power menu only when rest mode works. Without it, Sleep stays hidden (otherwise the PS5 would only half-sleep, which isn't tested).
+- After pressing Sleep it takes about 10 seconds before the console really rests; pressing the power button in that time does nothing.
+- The SSD can be on any port, also the front USB-C port. Wi-Fi should come back after waking (newer Wi-Fi driver); not tested here yet.
+- If the screen stays white after waking (seen at 1440p 144 Hz), the updater's wake fix switches TTYs once by itself; by hand: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>, then <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F1</kbd>.
+- Turn it off: remove `S3_RESUME_ENABLED=1` from `cmdline.txt` and restart.
 
 ## 8. Troubleshooting
 

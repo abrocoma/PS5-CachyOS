@@ -13,14 +13,17 @@
 #                         16-thread shader pre-caching, 12-bit colour default,
 #                         lock-screen keyboard
 #   4. FreeSync + 1080p 144 Hz boot options (asks first)
-#   5. quiet-fan.sh       quieter fan curve + SoC Temp in the panel (asks first, default no)
-#   6. Updater:           "Update PS5 CachyOS" icon (runs this script) + a daily check that
+#   5. Rest mode:         Sleep only when rest mode works (ps5-sleep-check), display refresh after
+#                         a wake; asks to turn rest mode on (experimental, default no, system
+#                         software 11.20/12.00/13.20/13.60), then shows whether the kernel took it
+#   6. quiet-fan.sh       quieter fan curve + SoC Temp in the panel (asks first, default no)
+#   7. Updater:           "Update PS5 CachyOS" icon (runs this script) + a daily check that
 #                         shows a notification when a newer kernel is out
-#   7. System packages:   pacman -Syu + flatpak update + lists new .pacnew files (asks first)
+#   8. System packages:   pacman -Syu + flatpak update + lists new .pacnew files (asks first)
 #   Then optional extras not yet installed (one key each): CPU boost (ps5-linux-tools),
 #   Cloudflare DNS, Xbox Wireless Adapter driver, PS5 Hardware Control app (NotHavocc),
 #   KDE apps (Kate, KDE Connect, Ark, Gwenview, Okular).
-# Steps 1-6 keep backups, so --rollback undoes them (package updates in step 7 can't be undone).
+# Steps 1-7 keep backups, so --rollback undoes them (package updates in step 8 can't be undone).
 set -u
 
 R=https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/scripts
@@ -253,12 +256,20 @@ if [ "${1:-}" = "--rollback" ]; then
 		say "Boot options"
 		sudo cp "$CMD.bak-update" "$CMD" && echo "Boot options restored."
 	fi
+	if grep -q 'S3_RESUME_ENABLED=1' "$CMD" 2>/dev/null || [ -e /usr/local/sbin/ps5-sleep-check ]; then
+		say "Rest mode"
+		sudo sed -i 's/ S3_RESUME_ENABLED=1//' "$CMD"
+		sudo systemctl disable ps5-sleep-check.service 2>/dev/null
+		sudo rm -f /usr/local/sbin/ps5-sleep-check /etc/systemd/system/ps5-sleep-check.service \
+			/usr/lib/systemd/system-sleep/ps5-vt-refresh /run/systemd/sleep.conf.d/ps5-no-suspend.conf
+		echo "Rest mode off, its files removed."
+	fi
 	if [ -x /usr/local/sbin/ps5-fan-curve ] && ask "Also remove the quiet fan curve?" n; then
 		fetch quiet-fan.sh | sh -s -- --remove
 	fi
 	say "Updater"
 	remove_updater
-	echo "Note: system packages and Flatpak apps updated in step 7/7 cannot be undone."
+	echo "Note: system packages and Flatpak apps updated in step 8/8 cannot be undone."
 	echo; echo "Done. Restart to boot the previous kernel."
 	exit 0
 fi
@@ -343,7 +354,47 @@ else
 	skip "FreeSync, 144 Hz" "aborted (stays off)"
 fi
 
-# 5. Quiet fan curve (optional)
+# 5. Rest mode (experimental, optional). The kernel decides: it offers rest mode (mem_sleep
+#    "deep") only with S3_RESUME_ENABLED=1 on a system software version it has offsets for.
+#    Sleep stays hidden whenever rest mode isn't available (ps5-sleep-check), so nobody lands
+#    in suspend to idle, which is untested on the PS5.
+REST_FW="11.20, 12.00, 13.20 and 13.60"
+rest_files() {
+	for f in ps5-sleep-check ps5-sleep-check.service ps5-vt-refresh; do
+		fetch "files/$f" > "/tmp/$f.new" || return 1
+	done
+	sudo install -m 755 /tmp/ps5-sleep-check.new /usr/local/sbin/ps5-sleep-check &&
+	sudo install -m 644 /tmp/ps5-sleep-check.service.new /etc/systemd/system/ps5-sleep-check.service &&
+	sudo install -D -m 755 /tmp/ps5-vt-refresh.new /usr/lib/systemd/system-sleep/ps5-vt-refresh &&
+	sudo systemctl daemon-reload && sudo systemctl enable --now ps5-sleep-check.service || return 1
+	rm -f /tmp/ps5-sleep-check.new /tmp/ps5-sleep-check.service.new /tmp/ps5-vt-refresh.new
+}
+# a kernel with rest-mode support runs now, or was just installed (7.3.8-pc8fe5 and newer)
+if [ -e /sys/power/mem_sleep ] || { [ "$KFAIL" = 0 ] && out Kernel | grep -q '^Done: kernel'; }; then
+	run Rest rest_files || { bad "Rest mode" "couldn't install its files"; why Rest; }
+	if grep -q 'S3_RESUME_ENABLED=1' "$CMD" 2>/dev/null; then
+		fw=$(sudo dmesg 2>/dev/null | sed -n 's/.*no offsets for system software \([0-9.]*\).*/\1/p' | tail -1)
+		if grep -qw deep /sys/power/mem_sleep 2>/dev/null; then
+			ok "Rest mode" "on: Sleep in the menu, wake with the power or PS button"
+		elif [ -n "$fw" ]; then
+			skip "Rest mode" "not supported on system software $fw (works on $REST_FW)"
+		else
+			ok "Rest mode" "on after a restart"; RESTART=1
+		fi
+	elif [ ! -f "$CMD" ]; then
+		skip "Rest mode" "$CMD not found"
+	elif ask "Turn on rest mode (experimental)? Sleep keeps your session; wake with the power or PS button. PS5 system software $REST_FW only" n; then
+		if sudo cp "$CMD" "$CMD.bak-rest" && sudo sed -i "1s/[[:space:]]*\$/ S3_RESUME_ENABLED=1/" "$CMD"; then
+			ok "Rest mode" "turned on (after a restart)"; RESTART=1
+		else
+			bad "Rest mode" "couldn't change $CMD"
+		fi
+	else
+		skip "Rest mode" "off (Sleep stays hidden)"
+	fi
+fi
+
+# 6. Quiet fan curve (optional)
 if [ -x /usr/local/sbin/ps5-fan-curve ]; then
 	ok "Quiet fan curve" "on"
 elif ask "Install the quieter fan curve? The console runs warmer in games." n; then
@@ -354,10 +405,10 @@ else
 	skip "Quiet fan curve" "aborted (kernel default curve)"
 fi
 
-# 6. Updater icon + daily check
+# 7. Updater icon + daily check
 if run Updater install_updater; then ok "Updater" "icon and daily check"; else bad "Updater" "failed"; why Updater; fi
 
-# 7. System packages and apps
+# 8. System packages and apps
 if ask "Update system packages and apps now? Takes a few minutes." y; then
 	busy "System packages" "updating (a few minutes)"
 	PROG=
@@ -505,4 +556,4 @@ else
 	printf '%s%sAll done.%s Everything is up to date.\n' "$BLD" "$GRN" "$OFF"
 fi
 printf '%sFinished in %s. Details: %s%s\n' "$DIM" "$took" "$LOG" "$OFF"
-{ echo; echo "Undo steps 1-6: curl -fsSL $R/update.sh | sh -s -- --rollback"; } >> "$LOG"
+{ echo; echo "Undo steps 1-7: curl -fsSL $R/update.sh | sh -s -- --rollback"; } >> "$LOG"

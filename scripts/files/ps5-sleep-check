@@ -1,0 +1,12 @@
+#!/bin/sh
+# PS5: offer Sleep only when rest mode (mem_sleep "deep") is available.
+# Without it (S3_RESUME_ENABLED=1 not set, or no rest-mode support for this system software
+# version) the kernel would fall back to suspend to idle, which is untested on the PS5:
+# then suspend is switched off for this boot, so KDE and Steam don't show Sleep.
+D=/run/systemd/sleep.conf.d
+if grep -qw deep /sys/power/mem_sleep 2>/dev/null; then
+	rm -f "$D/ps5-no-suspend.conf"
+else
+	mkdir -p "$D"
+	printf '[Sleep]\nAllowSuspend=no\nAllowHybridSleep=no\nAllowSuspendThenHibernate=no\n' > "$D/ps5-no-suspend.conf"
+fi

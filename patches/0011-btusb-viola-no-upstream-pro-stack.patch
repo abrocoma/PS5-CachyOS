@@ -1,0 +1,25 @@
+From dc002f0b6e906d6c374754f5e27f0a907b4e4afd Mon Sep 17 00:00:00 2001
+From: abrocoma <abrocoma@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 19:34:22 -0100
+Subject: [PATCH] btusb: keep 0005 Viola path for 0e8d:3605, don't stack
+ upstream Pro HCI path
+
+---
+ drivers/bluetooth/btusb_main.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/bluetooth/btusb_main.c b/drivers/bluetooth/btusb_main.c
+index 7576d1302..1559b60bf 100644
+--- a/drivers/bluetooth/btusb_main.c
++++ b/drivers/bluetooth/btusb_main.c
+@@ -5378,7 +5378,9 @@ static int btusb_probe(struct usb_interface *intf,
+ 			id = match;
+ 	}
+ 
+-	if ((id->driver_info & BTUSB_MEDIATEK) && btusb_on_ps5_salina(intf)) {
++	/* 0e8d:3605 keeps our 0005 Viola path; upstream's Pro HCI path is not stacked on it. */
++	if ((id->driver_info & BTUSB_MEDIATEK) && btusb_on_ps5_salina(intf) &&
++	    !btusb_is_ps5_viola(interface_to_usbdev(intf))) {
+ 		struct usb_device *udev = interface_to_usbdev(intf);
+ 		u16 pid = le16_to_cpu(udev->descriptor.idProduct);
+ 		u8 ifnum = intf->cur_altsetting->desc.bInterfaceNumber;

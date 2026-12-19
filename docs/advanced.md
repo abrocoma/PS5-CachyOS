@@ -34,7 +34,7 @@ Check the boot-order fix: `journalctl -b | grep -i "ordering cycle"` should retu
 
 ## Building your own kernel
 
-Not needed for the image. This is an example build of Linux 7.3.8 + ps5-linux-patches `da36fbe`, the source of the 7.3.8-pc8fe4 kernel (the exact source of each image's kernel is in `KERNEL-SOURCE.md` on its release page). It needs about **15 GB free** and takes **30-60 minutes** on the PS5. Add `usbc_dp.enable=0` to `cmdline.txt` first ([section 8](../README.md#drive-not-found-at-boot)), or a USB-C SSD drops off.
+Not needed for the image. This is an example build of Linux 7.3.8 + ps5-linux-patches `faffc7a`, the source of the 7.3.8-pc8fe5 kernel (the exact source of each image's kernel is in `KERNEL-SOURCE.md` on its release page). It needs about **15 GB free** and takes **30-60 minutes** on the PS5. Add `usbc_dp.enable=0` to `cmdline.txt` first ([section 8](../README.md#drive-not-found-at-boot)), or a USB-C SSD drops off.
 
 **1. Build tools**
 ```sh
@@ -47,16 +47,16 @@ mkdir -p ~/kernel && cd ~/kernel
 curl -LO https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz
 tar xf linux-7.3.8.tar.xz
 git clone https://github.com/ps5-linux/ps5-linux-patches
-git -C ps5-linux-patches checkout da36fbe
+git -C ps5-linux-patches checkout faffc7a
 # upstream's linux.patch is for 7.3.3; this one is ported to 7.3.8:
-curl -L -o linux.patch https://github.com/abrocoma/PS5-CachyOS/releases/download/kernel-7.3.8-pc8fe4/linux.patch
+curl -L -o linux.patch https://github.com/abrocoma/PS5-CachyOS/releases/download/kernel-7.3.8-pc8fe5/linux.patch
 ```
 
 **3. Patch, configure and build**
 ```sh
 cd ~/kernel/linux-7.3.8
 patch -p1 < ../linux.patch
-for p in ~/PS5-CachyOS/patches/00{05,06,07,08,10}-*.patch; do patch -p1 < "$p"; done   # Pro Bluetooth, 75 Hz, Slim 1440p, LG 1440p (path to this repo)
+for p in ~/PS5-CachyOS/patches/00{05,06,07,08,10,11,12,13}-*.patch; do patch -p1 < "$p"; done   # Pro Bluetooth, 75 Hz, Slim 1440p, LG 1440p, rest-mode fixes (path to this repo)
 cp ../ps5-linux-patches/.config .config
 scripts/config --set-str LOCALVERSION "-ps5"    # names it 7.3.8-ps5, so it doesn't clash with the image's kernel
 make olddefconfig
@@ -117,6 +117,11 @@ When you're done, `rm -rf ~/kernel` frees the 15 GB.
 | `patches/0006-bluetooth-l2cap-defer-security-block-while-encryption-pending.patch` | Kernel patch: the DualSense no longer disconnects right after connecting on the PS5 Pro (same source). Apply after `linux.patch` | [8](../README.md#wi-fi-and-bluetooth) |
 | `patches/0007-hdmi-75hz-range-clock-polarity.patch` | Kernel patch: 75 Hz and other modes on monitors whose EDID has no max TMDS clock (uses the range-limits clock, sends manual timings as +H -V). Apply after `linux.patch` | [6](../README.md#6-display-freesync-and-hdr) |
 | `patches/0010-hdmi-flava3-1440p-any-sync-polarity.patch` | Kernel patch: 1440p above 340 MHz with any sync polarity on FLAVA3 (PS5 Fat / Pro), so TVs that list 1440p120 as +H +V (e.g. LG OLEDs) get it. Apply after `0008` | [6](../README.md#6-display-freesync-and-hdr) |
+| `patches/0011-btusb-viola-no-upstream-pro-stack.patch` | Kernel patch: upstream's own PS5 Pro Bluetooth path is not stacked on `0005`; the Pro's 0e8d:3605 keeps the tested `0005` path. Apply after `0010` | [8](../README.md#wi-fi-and-bluetooth) |
+| `patches/0012-ps5-cpufreq-online-offline.patch` | Kernel patch: the CPU frequency driver keeps its policies when the cores come back after rest mode (no warnings, P-state sent again) | [7](../README.md#rest-mode) |
+| `patches/0013-spcie-usbc-on-after-rest.patch` | Kernel patch: switches the front USB-C port on again after rest mode, so an SSD there survives a wake | [7](../README.md#rest-mode) |
+| `scripts/files/ps5-sleep-check`, `scripts/files/ps5-sleep-check.service` | Rest mode: switches suspend off for the boot (so KDE and Steam hide Sleep) when rest mode isn't available. Installed by the updater | [7](../README.md#rest-mode) |
+| `scripts/files/ps5-vt-refresh` | Rest mode: switches TTYs once after a wake, so modes like 1440p 144 Hz don't stay white. Goes to `/usr/lib/systemd/system-sleep/` | [7](../README.md#rest-mode) |
 | `files/etc/udev/rules.d/50-viola-bt-power.rules`, `files/etc/modprobe.d/viola-btusb.conf` | PS5 Pro Bluetooth: no USB autosuspend (it kills the internal USB controller) | [8](../README.md#wi-fi-and-bluetooth) |
 | `files/usr/local/sbin/ps5-viola-bt-reset`, `files/etc/systemd/system/ps5-viola-bt-reset.service` | PS5 Pro Bluetooth: reloads btusb once at boot (after the first setup, before the pairing import and bluetoothd). The chip keeps power through the rest-mode handoff, and a DualSense used in PS5 OS otherwise stays caught by PS5 OS's Bluetooth function | [8](../README.md#wi-fi-and-bluetooth) |
 | `files/usr/local/sbin/ps5-viola-bt-revive`, `files/etc/systemd/system/ps5-viola-bt-revive.service` | PS5 Pro Bluetooth: saves the PS5 OS Bluetooth address the driver set as a btusb option (`/etc/modprobe.d/ps5-viola-bt-addr.conf`), and reloads btusb once if the adapter didn't power up after boot | [8](../README.md#wi-fi-and-bluetooth) |
