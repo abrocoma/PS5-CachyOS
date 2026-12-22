@@ -465,7 +465,16 @@ has_dns() {
 	[ $n = 1 ]
 }
 KDE_APPS="kate kdeconnect ark gwenview okular"
-has_apps() { pacman -Q $KDE_APPS >/dev/null 2>&1; }
+# an app counts as there when installed with pacman or as a Flatpak; KWrite counts as a text editor too
+have_app() {
+	pacman -Q "$1" >/dev/null 2>&1 && return 0
+	case $1 in
+	kate) pacman -Q kwrite >/dev/null 2>&1 || flatpak info org.kde.kate >/dev/null 2>&1 || flatpak info org.kde.kwrite >/dev/null 2>&1 ;;
+	*) flatpak info "org.kde.$1" >/dev/null 2>&1 ;;
+	esac
+}
+missing_apps() { m=; for a in $KDE_APPS; do have_app "$a" || m="$m $a"; done; echo $m; }
+app_names() { echo "$1" | sed 's/ /, /g; s/kate/Kate/; s/kdeconnect/KDE Connect/; s/ark/Ark/; s/gwenview/Gwenview/; s/okular/Okular/'; }
 has_hwcon() { [ -x /usr/local/bin/ps5-hwcon-gui ]; }
 # ps5-linux-tools builds ps5_control with make + a C compiler; the image has neither
 boost_step() {
@@ -504,7 +513,8 @@ while :; do
 	has_boost || { menu="$menu\n    [b]  CPU boost (ps5boost)"; keys="$keys b"; }
 	has_dns   || { menu="$menu\n    [d]  Faster website loading (Cloudflare DNS 1.1.1.1)"; keys="$keys d"; }
 	has_hwcon || { menu="$menu\n    [h]  PS5 Hardware Control app by NotHavocc (fan, temps, GPU, LED)"; keys="$keys h"; }
-	has_apps  || { menu="$menu\n    [k]  KDE apps: Kate, KDE Connect, Ark, Gwenview, Okular"; keys="$keys k"; }
+	APPS=$(missing_apps)
+	[ -z "$APPS" ] || { menu="$menu\n    [k]  KDE apps: $(app_names "$APPS")"; keys="$keys k"; }
 	# "b, d or h" from the keys still on offer
 	keylist=$(echo $keys | sed 's/ /, /g; s/\(.*\), /\1 or /')
 	[ -n "$menu" ] || break
@@ -525,7 +535,7 @@ while :; do
 		if run Hwcon hwcon_step; then ok "PS5 Hardware Control" "installed: app menu, PS5 Hardware Control"; else bad "PS5 Hardware Control" "failed"; why Hwcon; break; fi ;;
 	k|K)
 		busy "KDE apps" "installing (1-2 min)"
-		if run KDEapps sudo pacman -S --needed --noconfirm $KDE_APPS; then ok "KDE apps" "installed"; else bad "KDE apps" "failed"; why KDEapps; break; fi ;;
+		if run KDEapps sudo pacman -S --needed --noconfirm $APPS; then ok "KDE apps" "installed"; else bad "KDE apps" "failed"; why KDEapps; break; fi ;;
 	*) break ;;
 	esac
 done
