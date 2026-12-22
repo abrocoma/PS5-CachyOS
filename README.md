@@ -3,7 +3,7 @@
 **Run a full Linux desktop and Steam on a jailbroken PS5.** Flash a ready-made image to a USB SSD, boot it, play.
 
 ![Firmware 13.60](https://img.shields.io/badge/PS5_firmware-13.60-0070d1)
-![Kernel 7.3.8](https://img.shields.io/badge/kernel-7.3.8-333)
+![Kernel 7.3.10](https://img.shields.io/badge/kernel-7.3.10-333)
 ![KDE Plasma 6.8](https://img.shields.io/badge/KDE_Plasma-6.8-1d99f3)
 ![Wayland](https://img.shields.io/badge/Wayland-yes-2ea44f)
 
@@ -41,7 +41,7 @@ Linux runs entirely from an external SSD. Nothing is installed on the PS5's inte
 > [!CAUTION]
 > Flashing **erases the whole SSD**.
 
-**Download** `ps5-cachyos-7.3.8-pc8fe5.img.xz` (2 GB) from the [latest release](https://github.com/abrocoma/PS5-CachyOS/releases/latest). It's the official image with every fix from this guide installed: no black screens at 1080p/1440p, up to 144 Hz, FreeSync, desktop HDR, SteamOS-style Gaming Mode, Wi-Fi, DualSense reconnect, quiet fan curve, rest mode (experimental) and a one-click updater.
+**Download** `ps5-cachyos-7.3.8-pc8fe5.img.xz` (2 GB) from the [latest release](https://github.com/abrocoma/PS5-CachyOS/releases/latest). It's the official image with every fix from this guide installed: no black screens at 1080p/1440p, up to 144 Hz, FreeSync, desktop HDR, SteamOS-style Gaming Mode, Wi-Fi, DualSense reconnect, quiet fan curve, rest mode (experimental) and a one-click updater. After installing, run **Update PS5 CachyOS** once to get the newest kernel (7.3.10-pc8fe6).
 
 ```sh
 wget https://github.com/abrocoma/PS5-CachyOS/releases/download/image-2026-12-20/ps5-cachyos-7.3.8-pc8fe5.img.xz
@@ -183,7 +183,7 @@ On the official ps5-linux image, use `install.sh` instead ([docs/advanced.md](do
 Values reset at every boot. Only lower the curve if your console's cooling is in good shape.
 </details>
 
-**PS5 Hardware Control:** [NotHavocc](https://github.com/NotHavocc)'s app ([ps5-hwcon-gui](https://github.com/NotHavocc/ps5-hwcon-gui)) shows temperatures, clocks and fan with history charts, and sets the fan, GPU clock, LED colour and more. Open it from the app menu; it asks for your password. Changing the fan curve in it replaces the image's quiet curve until the next restart. Its CPU page works with the CPU frequency driver in kernel 7.3.5-pc8fe3 or newer (see below). For Gaming Mode there's the Decky version, [ps5-hwcon-plugin](https://github.com/NotHavocc/ps5-hwcon-plugin).
+**PS5 Hardware Control:** [NotHavocc](https://github.com/NotHavocc)'s app ([ps5-hwcon-gui](https://github.com/NotHavocc/ps5-hwcon-gui)) shows temperatures, clocks, fan and estimated CPU/GPU power with history charts, and sets the fan, GPU clock, LED colour and more. Open it from the app menu; it asks for your password. Changing the fan curve in it replaces the image's quiet curve until the next restart. Its CPU page works with the CPU frequency driver in kernel 7.3.5-pc8fe3 or newer (see below). For Gaming Mode there's the Decky version, [ps5-hwcon-plugin](https://github.com/NotHavocc/ps5-hwcon-plugin).
 
 **CPU frequency:** from kernel 7.3.5-pc8fe3 (Update PS5 CachyOS installs it) the CPU speeds up and slows down with load like on a PC: `/sys/devices/system/cpu/cpufreq` with the usual governors (default `schedutil`) and a `boost` switch. Boost on (the default with CPU boost installed): every core at 3.5 GHz, for gaming. Boost off: 800 MHz-3.2 GHz with the load, cooler and quieter on the desktop: `echo 0 | sudo tee /sys/devices/system/cpu/cpufreq/boost`. Driver: `ps5-cpufreq` from ps5-linux-patches ([#87](https://github.com/ps5-linux/ps5-linux-patches/pull/87)), PS5 and Slim, including Slim model 0x48 from kernel 7.3.8-pc8fe4 (not the Pro yet).
 
@@ -191,9 +191,9 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 
 ### Rest mode
 
-**Experimental**, from kernel 7.3.8-pc8fe5. **Sleep** puts the PS5 into rest mode with your session kept (open apps and games stay), like PS5 OS does. Wake it with the **power button** or the **PS button** on a DualSense; the light bar turns orange while it rests. It comes from ps5-linux-patches ([#95](https://github.com/ps5-linux/ps5-linux-patches/pull/95), [#96](https://github.com/ps5-linux/ps5-linux-patches/pull/96)).
+**Experimental**, from kernel 7.3.8-pc8fe5. **Sleep** puts the PS5 into rest mode with your session kept (open apps and games stay), like PS5 OS does. Wake it with the **power button** or the **PS button** on a DualSense; the light bar turns orange while it rests. It comes from ps5-linux-patches ([#95](https://github.com/ps5-linux/ps5-linux-patches/pull/95), [#96](https://github.com/ps5-linux/ps5-linux-patches/pull/96), [#99](https://github.com/ps5-linux/ps5-linux-patches/pull/99)).
 
-- **PS5 system software:** 11.20, 12.00, 13.20 and 13.60 only (tested here on a launch model with 13.60, upstream on 11.20, 12.00 and 13.20). Other versions don't get rest mode.
+- **PS5 system software:** 3.00-13.60 with kernel 7.3.10-pc8fe6 or newer ([#99](https://github.com/ps5-linux/ps5-linux-patches/pull/99)); 7.3.8-pc8fe5 only has 11.20, 12.00, 13.20 and 13.60. Tested here on a launch model with 13.60, upstream on a launch model with 12.00 and a Pro with 11.20 and 13.20; the others are untested.
 - **Turn it on:** Update PS5 CachyOS asks (default no), or add `S3_RESUME_ENABLED=1` to the end of the line in `/boot/efi/cmdline.txt`, then restart. Check: `cat /sys/power/mem_sleep` shows `[deep]`.
 - **Sleep** appears in the KDE menu and in Steam's power menu only when rest mode works. Without it, Sleep stays hidden (otherwise the PS5 would only half-sleep, which isn't tested).
 - After pressing Sleep it takes about 10 seconds before the console really rests; pressing the power button in that time does nothing.

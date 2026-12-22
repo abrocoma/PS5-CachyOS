@@ -13,13 +13,13 @@
 # and cmdline.txt are not touched.
 set -eu
 
-KVER=7.3.8-pc8fe5
-KDATE="19 Dec 2026"   # release date, shown by the updater
+KVER=7.3.10-pc8fe6
+KDATE="23 Dec 2026"   # release date, shown by the updater
 PKG=ps5-kernel-$KVER.tar.zst
 URL=${PS5_KERNEL_URL:-https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/kernel}
 BOOT=${PS5_BOOT:-/boot/efi}
 HDR_PKG=ps5-kernel-headers-$KVER.tar.zst
-HDR_URL=${PS5_HEADERS_URL:-https://github.com/abrocoma/PS5-CachyOS/releases/download/kernel-7.3.8-pc8fe5}   # release that has the headers for $KVER
+HDR_URL=${PS5_HEADERS_URL:-https://github.com/abrocoma/PS5-CachyOS/releases/download/kernel-7.3.10-pc8fe6}   # release that has the headers for $KVER
 # Headers: asked for, or installed before (then every kernel update brings new ones).
 WANT_HDR=0
 case " $* " in *" --headers "*) WANT_HDR=1 ;; esac

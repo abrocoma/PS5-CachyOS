@@ -15,7 +15,7 @@
 #   4. FreeSync + 1080p 144 Hz boot options (asks first)
 #   5. Rest mode:         Sleep only when rest mode works (ps5-sleep-check), display refresh after
 #                         a wake; asks to turn rest mode on (experimental, default no, system
-#                         software 11.20/12.00/13.20/13.60), then shows whether the kernel took it
+#                         software 3.00-13.60), then shows whether the kernel took it
 #   6. quiet-fan.sh       quieter fan curve + SoC Temp in the panel (asks first, default no)
 #   7. Updater:           "Update PS5 CachyOS" icon (runs this script) + a daily check that
 #                         shows a notification when a newer kernel is out
@@ -358,7 +358,7 @@ fi
 #    "deep") only with S3_RESUME_ENABLED=1 on a system software version it has offsets for.
 #    Sleep stays hidden whenever rest mode isn't available (ps5-sleep-check), so nobody lands
 #    in suspend to idle, which is untested on the PS5.
-REST_FW="11.20, 12.00, 13.20 and 13.60"
+REST_FW="3.00-13.60"
 rest_files() {
 	for f in ps5-sleep-check ps5-sleep-check.service ps5-vt-refresh; do
 		fetch "files/$f" > "/tmp/$f.new" || return 1
