@@ -476,6 +476,21 @@ have_app() {
 missing_apps() { m=; for a in $KDE_APPS; do have_app "$a" || m="$m $a"; done; echo $m; }
 app_names() { echo "$1" | sed 's/ /, /g; s/kate/Kate/; s/kdeconnect/KDE Connect/; s/ark/Ark/; s/gwenview/Gwenview/; s/okular/Okular/'; }
 has_hwcon() { [ -x /usr/local/bin/ps5-hwcon-gui ]; }
+# installed hwcon version (from its own source, no file of ours) and the newest release tag
+hwcon_have() { sed -n 's/^__version__ = "\(.*\)"/\1/p' /opt/ps5-hwcon-gui/src/ps5hwcon/__init__.py 2>/dev/null; }
+hwcon_latest() {
+	curl -fsS --max-time 10 https://api.github.com/repos/NotHavocc/ps5-hwcon-gui/releases/latest 2>/dev/null |
+		sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1
+}
+# HWCON_NEW = newer release tag when the installed app is older, else empty
+HWCON_NEW=
+if has_hwcon; then
+	hv=$(hwcon_have); ht=$(hwcon_latest)
+	if [ -n "$hv" ] && [ -n "$ht" ] && [ "${ht#v}" != "$hv" ] &&
+		[ "$(printf '%s\n%s\n' "$hv" "${ht#v}" | sort -V | tail -n 1)" = "${ht#v}" ]; then
+		HWCON_NEW=$ht
+	fi
+fi
 # ps5-linux-tools builds ps5_control with make + a C compiler; the image has neither
 boost_step() {
 	{ command -v make >/dev/null && command -v cc >/dev/null; } ||
@@ -503,7 +518,7 @@ dns_step() {
 # NotHavocc's PS5 Hardware Control (github.com/NotHavocc/ps5-hwcon-gui). --force: its CPU page
 # needs a kernel with a cpufreq driver; without one the rest of the app still works.
 hwcon_step() {
-	d=$(mktemp -d) && git clone -q --depth 1 https://github.com/NotHavocc/ps5-hwcon-gui "$d/src" &&
+	d=$(mktemp -d) && git -c advice.detachedHead=false clone -q --depth 1 ${HWCON_NEW:+--branch "$HWCON_NEW"} https://github.com/NotHavocc/ps5-hwcon-gui "$d/src" &&
 		(cd "$d/src" && bash ./install.sh --force) || { rm -rf "$d"; return 1; }
 	rm -rf "$d"
 }
@@ -512,7 +527,8 @@ while :; do
 	keys=
 	has_boost || { menu="$menu\n    [b]  CPU boost (ps5boost)"; keys="$keys b"; }
 	has_dns   || { menu="$menu\n    [d]  Faster website loading (Cloudflare DNS 1.1.1.1)"; keys="$keys d"; }
-	has_hwcon || { menu="$menu\n    [h]  PS5 Hardware Control app by NotHavocc (fan, temps, GPU, LED)"; keys="$keys h"; }
+	if ! has_hwcon; then menu="$menu\n    [h]  PS5 Hardware Control app by NotHavocc (fan, temps, GPU, LED)"; keys="$keys h"
+	elif [ -n "$HWCON_NEW" ]; then menu="$menu\n    [h]  Update PS5 Hardware Control: $(hwcon_have) -> ${HWCON_NEW#v} (settings kept)"; keys="$keys h"; fi
 	APPS=$(missing_apps)
 	[ -z "$APPS" ] || { menu="$menu\n    [k]  KDE apps: $(app_names "$APPS")"; keys="$keys k"; }
 	# "b, d or h" from the keys still on offer
@@ -532,7 +548,10 @@ while :; do
 		if run DNS dns_step; then ok "Cloudflare DNS" "set on wired + Wi-Fi"; else bad "Cloudflare DNS" "failed"; why DNS; break; fi ;;
 	h|H)
 		busy "PS5 Hardware Control" "downloading and installing (1-3 min)"
-		if run Hwcon hwcon_step; then ok "PS5 Hardware Control" "installed: app menu, PS5 Hardware Control"; else bad "PS5 Hardware Control" "failed"; why Hwcon; break; fi ;;
+		if run Hwcon hwcon_step; then
+			if [ -n "$HWCON_NEW" ]; then ok "PS5 Hardware Control" "updated to ${HWCON_NEW#v}: restart the app if it's open"; HWCON_NEW=
+			else ok "PS5 Hardware Control" "installed: app menu, PS5 Hardware Control"; fi
+		else bad "PS5 Hardware Control" "failed"; why Hwcon; break; fi ;;
 	k|K)
 		busy "KDE apps" "installing (1-2 min)"
 		if run KDEapps sudo pacman -S --needed --noconfirm $APPS; then ok "KDE apps" "installed"; else bad "KDE apps" "failed"; why KDEapps; break; fi ;;
