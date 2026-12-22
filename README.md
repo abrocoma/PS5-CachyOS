@@ -165,7 +165,7 @@ The same menu has the **Performance Overlay Level** (fps, CPU/GPU load, temperat
 
 ## 7. Extras: boost, fan and video
 
-**Update PS5 CachyOS** (the desktop icon, [section 5](#5-updating)) offers the extras at the end that aren't installed yet, one key each: CPU **boost**, **Cloudflare DNS**, the **Xbox Wireless Adapter** driver, the **PS5 Hardware Control** app and a set of **KDE apps** (Kate, KDE Connect, Ark, Gwenview, Okular).
+**Update PS5 CachyOS** (the desktop icon, [section 5](#5-updating)) offers the extras at the end that aren't installed yet, one key each: CPU **boost**, **Cloudflare DNS**, the **PS5 Hardware Control** app and a set of **KDE apps** (Kate, KDE Connect, Ark, Gwenview, Okular).
 
 On the official ps5-linux image, use `install.sh` instead ([docs/advanced.md](docs/advanced.md#using-the-official-image-instead)).
 

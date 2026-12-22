@@ -21,7 +21,7 @@
 #                         shows a notification when a newer kernel is out
 #   8. System packages:   pacman -Syu + flatpak update + lists new .pacnew files (asks first)
 #   Then optional extras not yet installed (one key each): CPU boost (ps5-linux-tools),
-#   Cloudflare DNS, Xbox Wireless Adapter driver, PS5 Hardware Control app (NotHavocc),
+#   Cloudflare DNS, PS5 Hardware Control app (NotHavocc),
 #   KDE apps (Kate, KDE Connect, Ark, Gwenview, Okular).
 # Steps 1-7 keep backups, so --rollback undoes them (package updates in step 8 can't be undone).
 set -u
@@ -464,7 +464,6 @@ has_dns() {
 	done
 	[ $n = 1 ]
 }
-has_xbox() { pacman -Q xone-dkms >/dev/null 2>&1; }
 KDE_APPS="kate kdeconnect ark gwenview okular"
 has_apps() { pacman -Q $KDE_APPS >/dev/null 2>&1; }
 has_hwcon() { [ -x /usr/local/bin/ps5-hwcon-gui ]; }
@@ -492,11 +491,6 @@ dns_step() {
 		case "$type:$state" in ethernet:connected|wifi:connected) sudo nmcli device reapply "$dev" >/dev/null ;; esac
 	done
 }
-# headers first, so DKMS builds xone as soon as it's installed
-xbox_step() {
-	fetch update-kernel.sh | kernel_sh -s -- --headers &&
-		sudo pacman -S --needed --noconfirm gcc make dkms xone-dkms xone-dongle-firmware
-}
 # NotHavocc's PS5 Hardware Control (github.com/NotHavocc/ps5-hwcon-gui). --force: its CPU page
 # needs a kernel with a cpufreq driver; without one the rest of the app still works.
 hwcon_step() {
@@ -509,10 +503,9 @@ while :; do
 	keys=
 	has_boost || { menu="$menu\n    [b]  CPU boost (ps5boost)"; keys="$keys b"; }
 	has_dns   || { menu="$menu\n    [d]  Faster website loading (Cloudflare DNS 1.1.1.1)"; keys="$keys d"; }
-	has_xbox  || { menu="$menu\n    [x]  Xbox Wireless Adapter driver (USB dongle for Xbox controllers)"; keys="$keys x"; }
 	has_hwcon || { menu="$menu\n    [h]  PS5 Hardware Control app by NotHavocc (fan, temps, GPU, LED)"; keys="$keys h"; }
 	has_apps  || { menu="$menu\n    [k]  KDE apps: Kate, KDE Connect, Ark, Gwenview, Okular"; keys="$keys k"; }
-	# "b, d or x" from the keys still on offer
+	# "b, d or h" from the keys still on offer
 	keylist=$(echo $keys | sed 's/ /, /g; s/\(.*\), /\1 or /')
 	[ -n "$menu" ] || break
 	n=$(printf "$menu" | grep -c .)
@@ -527,13 +520,6 @@ while :; do
 	d|D)
 		busy "Cloudflare DNS" "setting"
 		if run DNS dns_step; then ok "Cloudflare DNS" "set on wired + Wi-Fi"; else bad "Cloudflare DNS" "failed"; why DNS; break; fi ;;
-	x|X)
-		busy "Xbox adapter" "installing headers and driver (2-5 min)"
-		if run Xbox xbox_step && dkms status xone 2>/dev/null | grep -q "$(uname -r).*installed"; then
-			ok "Xbox adapter" "driver installed: restart, then pair dongle and controller"; RESTART=1
-		else
-			bad "Xbox adapter" "failed"; why Xbox; break
-		fi ;;
 	h|H)
 		busy "PS5 Hardware Control" "downloading and installing (1-3 min)"
 		if run Hwcon hwcon_step; then ok "PS5 Hardware Control" "installed: app menu, PS5 Hardware Control"; else bad "PS5 Hardware Control" "failed"; why Hwcon; break; fi ;;
