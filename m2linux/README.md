@@ -20,4 +20,8 @@ updates working. Three parts:
 The starter is universal: it boots whatever kernel is on the M.2, and its fall-back uses
 `root=LABEL=cachyos-m2`, so one prebuilt starter works for every install.
 
+The easiest way to do step 2 is the **Linux Flasher's M2 menu** ("Set up USB-less boot"), which also
+**sets the GPU VRAM** for USB-less boots (it writes `/data/ps5-linux/vram.txt`, which the loader reads —
+PS5 Hardware Control can't set VRAM in this mode).
+
 **Experimental.** `install-to-m2.sh` can erase the M.2 — read it first.
