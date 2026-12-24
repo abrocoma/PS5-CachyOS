@@ -4,11 +4,13 @@
 # EXPERIMENTAL. The full install ERASES the target M.2. Review it before running, and only use
 # it on a drive you can lose. Tested piecemeal; the full partition+copy path is not yet proven.
 #
-# Run it from CachyOS started off the USB drive, as root:
-#   sudo bash install-to-m2.sh              Full install: ERASES the M.2, copies this system to it,
-#                                           sets up the M.2 boot files and the starter for internal storage.
-#   sudo bash install-to-m2.sh --boot-only  The M.2 already has this CachyOS: only (re)create its boot
-#                                           files and the starter. Nothing is erased.
+# Run it as root. With no option it shows a menu and picks the right mode for your situation:
+#   sudo bash install-to-m2.sh              Menu (recommended).
+#   sudo bash install-to-m2.sh --full       From USB: ERASES the M.2 and clones this running system to it.
+#   sudo bash install-to-m2.sh --boot-only  From USB, M.2 already has CachyOS: (re)build the boot files
+#                                           and starter only. Nothing is erased.
+#   sudo bash install-to-m2.sh --here       From INSIDE the booted M.2: set up its boot files + starter
+#                                           in place. Nothing is erased. Starter written to ~/Desktop/m2-starter.
 #
 # Afterwards: start the PS5 OS with the USB drive plugged in and run m2linux-installer.elf (it copies
 # the starter to internal storage), unplug the USB drive, then run m2loader.elf.
@@ -26,12 +28,15 @@ ROOT_LABEL=cachyos-m2
 BOOT_SIZE=1G
 KVER=$(uname -r)
 
-MODE=full
 case "${1:-}" in
+	--full) MODE=full ;;
 	--boot-only) MODE=boot ;;
-	"") ;;
-	*) echo "usage: $0 [--boot-only]" >&2; exit 2 ;;
+	--here) MODE=here ;;
+	--menu|"") MODE=menu ;;
+	*) echo "usage: $0 [--full | --boot-only | --here]   (no option = menu)" >&2; exit 2 ;;
 esac
+HOME_DIR=$(getent passwd "${SUDO_USER:-root}" 2>/dev/null | cut -d: -f6); [ -d "$HOME_DIR" ] || HOME_DIR=/root
+STARTER_OUT=${M2_STARTER_OUT:-$HOME_DIR/Desktop/m2-starter}   # where --here writes the starter files
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 say() { printf '\n== %s\n' "$*"; }
@@ -116,18 +121,114 @@ help() {
 EOF
 }
 
+# --- in-place mode: run from inside the booted M.2 to set up only its boot files + the starter,
+# without partitioning or cloning. ---
+build_starter() {
+	# $1 = output dir, $2 = cmdline (its root= is swapped to the universal LABEL)
+	local out="$1" cmd="$2" sc
+	install_nvmescan ""
+	install_m2kexec
+	sc=$(mktemp)
+	printf 'MODULES=(nvme nls_iso8859-1)\nBINARIES=()\nFILES=()\nHOOKS=(base udev modconf block nvmescan m2kexec filesystems fsck)\nCOMPRESSION="gzip"\n' > "$sc"
+	mkdir -p "$out"
+	mkinitcpio -c "$sc" -k "$KVER" -g "$out/initrd.img" >/tmp/mk-starter.log 2>&1 ||
+		{ tail -20 /tmp/mk-starter.log; rm -f "$sc"; die "building the starter failed"; }
+	rm -f "$sc"
+	cp "$STARTER_BZ" "$out/bzImage"
+	printf '%s\n' "$(printf '%s' "$cmd" | sed -E "s#root=[^ ]*#root=LABEL=$ROOT_LABEL#")" > "$out/cmdline.txt"
+	[ -f "$STARTER_VRAM" ] && cp "$STARTER_VRAM" "$out/vram.txt"
+}
+run_here() {
+	local RUUID RDEV BOOT CONF KIMG CMDLINE
+	RDEV=$(findmnt -no SOURCE /); RUUID=$(findmnt -no UUID /)
+	BOOT=/boot/efi
+	[ -n "$RUUID" ] || die "couldn't read this system's root UUID"
+	findmnt -n "$BOOT" >/dev/null 2>&1 || die "$BOOT is not mounted (the M.2 boot partition)"
+	[ -d "/usr/lib/modules/$KVER" ] || die "no modules for the running kernel $KVER"
+	for c in mkinitcpio blkid findmnt lsblk partx e2label; do command -v "$c" >/dev/null || die "'$c' is missing"; done
+	say "In-place m2linux setup (root UUID=$RUUID, kernel $KVER)"
+
+	# root label -> cachyos-m2, so the universal starter's fallback matches (boots by UUID regardless)
+	cl=$(e2label "$RDEV" 2>/dev/null || true)
+	[ "$cl" = "$ROOT_LABEL" ] || { e2label "$RDEV" "$ROOT_LABEL" && echo "relabeled root -> $ROOT_LABEL"; }
+
+	# scan hook into the running system
+	install_nvmescan ""
+	CONF=/etc/mkinitcpio.conf
+	grep -q '^HOOKS=(' "$CONF" || die "unexpected HOOKS in $CONF"
+	if ! grep -q '^HOOKS=(.*\bnvmescan\b' "$CONF"; then
+		cp "$CONF" "$CONF.bak-m2linux"; sed -i 's/^\(HOOKS=(.*\bblock\b\)/\1 nvmescan/' "$CONF"
+	fi
+	grep -q '^HOOKS=(.*\bnvmescan\b' "$CONF" || die "couldn't add nvmescan to $CONF"
+
+	# M.2 boot files in /boot/efi
+	say "M.2 boot files -> $BOOT"
+	KIMG=/boot/vmlinuz-$KVER; [ -f "$KIMG" ] || KIMG=$BOOT/bzImage
+	[ -f "$KIMG" ] || die "no kernel image (/boot/vmlinuz-$KVER or $BOOT/bzImage)"
+	cp "$KIMG" "$BOOT/bzImage"
+	mkinitcpio -k "$KVER" -g "$BOOT/initrd.img" >/tmp/mk-m2.log 2>&1 || { tail -20 /tmp/mk-m2.log; die "building the M.2 initrd failed"; }
+	CMDLINE=$(sed -E "s#(^| )root=[^ ]*#\1root=UUID=$RUUID#" /proc/cmdline)
+	case " $CMDLINE " in *" root=UUID=$RUUID "*) ;; *) CMDLINE="root=UUID=$RUUID $CMDLINE" ;; esac
+	case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=ttyTitania0" ;; esac
+	printf '%s\n' "$CMDLINE" > "$BOOT/cmdline.txt"
+
+	# starter -> STARTER_OUT
+	say "Starter files -> $STARTER_OUT"
+	STARTER_BZ="$BOOT/bzImage"; STARTER_VRAM="$BOOT/vram.txt"
+	build_starter "$STARTER_OUT" "$CMDLINE"
+	chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "$STARTER_OUT" 2>/dev/null || true
+	sync
+	say "Done"
+	cat <<EOF
+M.2 boot files set up in $BOOT (root UUID=$RUUID).
+Starter files: $STARTER_OUT  ($(ls "$STARTER_OUT" 2>/dev/null | tr '\n' ' '))
+
+Put the starter on internal storage (/data/ps5-linux/), one of:
+ - Linux Flasher -> "Set up USB-less boot", or
+ - FTP the three files to /data/ps5-linux/, or
+ - copy them to a USB as m2-starter/ and run m2linux-installer.elf.
+Then run m2loader.elf with no USB.
+EOF
+}
+
 # --- checks ----------------------------------------------------------------------------------
 [ "$(id -u)" = 0 ] || die "run it as root: sudo bash $0 ${1:-}"
-for c in sgdisk partx wipefs mkfs.vfat mkfs.ext4 rsync mkinitcpio blkid findmnt lsblk systemd-machine-id-setup; do
+for c in mkinitcpio blkid findmnt lsblk partx; do
 	command -v "$c" >/dev/null || die "'$c' is missing"
 done
+
+# running from the target M.2? (then --here / in-place is the natural choice)
+rdisk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null || true)
+ON_M2=0; [ "/dev/$rdisk" = "$DISK" ] && ON_M2=1
+
+# menu
+if [ "$MODE" = menu ]; then
+	echo "m2linux setup:"
+	if [ "$ON_M2" = 1 ]; then
+		echo "  (running from the M.2 — $DISK)"
+		echo "  1) Set up boot files here, in place (no erase)"
+		printf '  choice [1/q]: '; read -r c
+		case "$c" in 1) MODE=here ;; *) die "aborted" ;; esac
+	else
+		echo "  1) Full install: ERASE $DISK and clone this running system onto it"
+		echo "  2) Boot files only: $DISK already has CachyOS"
+		printf '  choice [1/2/q]: '; read -r c
+		case "$c" in 1) MODE=full ;; 2) MODE=boot ;; *) die "aborted" ;; esac
+	fi
+fi
+
+[ "$MODE" = here ] && { run_here; exit 0; }
+
+# full/boot modes operate on the M.2 as a separate drive
+for c in sgdisk wipefs mkfs.vfat mkfs.ext4 systemd-machine-id-setup; do
+	command -v "$c" >/dev/null || die "'$c' is missing (needed for $MODE)"
+done
+[ "$MODE" = full ] && { command -v rsync >/dev/null || die "'rsync' is missing"; }
 [ -b "$DISK" ] || die "$DISK not found. Is the M.2 detected? (start the PS5 with it inserted)"
 case "$DISK" in *[0-9]) P=${DISK}p ;; *) P=$DISK ;; esac
 BOOTP=${P}1
 ROOTP=${P}2
-
-rdisk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null || true)
-[ "/dev/$rdisk" != "$DISK" ] || die "$DISK is the drive this system is running from"
+[ "$ON_M2" = 0 ] || die "$DISK is the drive this system is running from — use the in-place option (--here)"
 [ -f "$USBBOOT/bzImage" ] && [ -f "$USBBOOT/cmdline.txt" ] || die "no bzImage/cmdline.txt in $USBBOOT (USB boot partition not mounted?)"
 [ -d "/usr/lib/modules/$KVER" ] || die "no modules for the running kernel $KVER"
 
