@@ -1,0 +1,266 @@
+#!/bin/bash
+# m2linux: put Linux on the PS5 M.2 so it starts with no USB drive attached.
+#
+# EXPERIMENTAL. The full install ERASES the target M.2. Review it before running, and only use
+# it on a drive you can lose. Tested piecemeal; the full partition+copy path is not yet proven.
+#
+# Run it from CachyOS started off the USB drive, as root:
+#   sudo bash install-to-m2.sh              Full install: ERASES the M.2, copies this system to it,
+#                                           sets up the M.2 boot files and the starter for internal storage.
+#   sudo bash install-to-m2.sh --boot-only  The M.2 already has this CachyOS: only (re)create its boot
+#                                           files and the starter. Nothing is erased.
+#
+# Afterwards: start the PS5 OS with the USB drive plugged in and run m2linux-installer.elf (it copies
+# the starter to internal storage), unplug the USB drive, then run m2loader.elf.
+#
+# How it starts: m2loader loads the starter from /data/ps5-linux on internal storage. The starter scans
+# the M.2 and kexecs the kernel on the M.2's boot partition, so kernel updates made on the M.2 apply
+# without touching internal storage. If that hand-off fails, the starter boots the M.2 directly.
+set -euo pipefail
+
+DISK=${M2_DISK:-/dev/nvme0n1}      # target M.2
+SRC=${M2_SRC:-/}                   # system to copy (full install)
+USBBOOT=${M2_USBBOOT:-/boot/efi}   # USB boot partition; the starter goes to $USBBOOT/m2-starter
+BOOT_LABEL=CACHYBOOT
+ROOT_LABEL=cachyos-m2
+BOOT_SIZE=1G
+KVER=$(uname -r)
+
+MODE=full
+case "${1:-}" in
+	--boot-only) MODE=boot ;;
+	"") ;;
+	*) echo "usage: $0 [--boot-only]" >&2; exit 2 ;;
+esac
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+say() { printf '\n== %s\n' "$*"; }
+
+# --- mkinitcpio hooks ------------------------------------------------------------------------
+# nvmescan: the PS5 kernel only reads an M.2 GPT at a PS5-specific offset, so a normal GPT shows no
+# partitions. partx reads it in userspace before root is mounted. Goes into the M.2 system (so
+# initrds built by the updater there keep booting) and into this system (for the starter).
+install_nvmescan() {
+	local d="$1"
+	mkdir -p "$d/etc/initcpio/hooks" "$d/etc/initcpio/install"
+	cat > "$d/etc/initcpio/hooks/nvmescan" <<'EOF'
+#!/usr/bin/ash
+run_hook() {
+    local i=0
+    while [ ! -b /dev/nvme0n1 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+    [ -b /dev/nvme0n1 ] || return 0
+    i=0
+    while [ ! -b /dev/nvme0n1p2 ] && [ $i -lt 10 ]; do
+        partx -a /dev/nvme0n1 2>/dev/kmsg
+        udevadm settle -t 5 2>/dev/null
+        [ -b /dev/nvme0n1p2 ] && break
+        sleep 1; i=$((i+1))
+    done
+}
+EOF
+	cat > "$d/etc/initcpio/install/nvmescan" <<'EOF'
+#!/bin/bash
+build() {
+    add_binary partx
+    add_runscript
+}
+help() {
+    echo "Runs partx on the PS5 M.2 so its (normal GPT) partitions appear before root is mounted."
+}
+EOF
+}
+# m2kexec: only in the starter. Mounts the M.2 boot partition and kexecs its kernel; on any failure
+# it returns, and the starter mounts root= from its own cmdline (= boots the M.2 directly).
+install_m2kexec() {
+	mkdir -p /etc/initcpio/hooks /etc/initcpio/install
+	cat > /etc/initcpio/hooks/m2kexec <<'EOF'
+#!/usr/bin/ash
+run_hook() {
+    msg ":: m2linux: hand-off, looking for the M.2 kernel"
+    local dev log
+    dev=$(findfs LABEL=CACHYBOOT 2>/dev/null) || dev=/dev/nvme0n1p1
+    [ -b "$dev" ] || { msg ":: m2linux: no M.2 boot partition, booting directly"; return 0; }
+    mkdir -p /m2boot
+    mount "$dev" /m2boot 2>/dev/null || { msg ":: m2linux: mount failed, booting directly"; return 0; }
+    log=/m2boot/m2kexec.log
+    { echo "m2linux hand-off $(cat /proc/uptime)"; echo "files: $(ls /m2boot 2>/dev/null)"; } > "$log" 2>/dev/null; sync
+    if [ -f /m2boot/bzImage ] && [ -f /m2boot/initrd.img ] && [ -f /m2boot/cmdline.txt ]; then
+        echo "kexec -l ..." >> "$log"; sync
+        if kexec -l /m2boot/bzImage --initrd=/m2boot/initrd.img --command-line="$(cat /m2boot/cmdline.txt)" 2>>"$log"; then
+            echo "kexec -l OK, handing off" >> "$log"; sync
+            umount /m2boot 2>/dev/null
+            msg ":: m2linux: handing off to the M.2 kernel"
+            kexec -e
+            echo "kexec -e returned" >> "$log"; sync
+        else
+            echo "kexec -l FAILED" >> "$log"; sync
+        fi
+    else
+        echo "missing bzImage/initrd.img/cmdline.txt on the M.2" >> "$log"; sync
+    fi
+    umount /m2boot 2>/dev/null
+    msg ":: m2linux: hand-off not done, booting the M.2 directly"
+    return 0
+}
+EOF
+	cat > /etc/initcpio/install/m2kexec <<'EOF'
+#!/bin/bash
+build() {
+    add_binary kexec
+    add_binary findfs
+    add_runscript
+}
+help() {
+    echo "m2linux starter: kexec the kernel on the M.2 boot partition, else boot the M.2 directly."
+}
+EOF
+}
+
+# --- checks ----------------------------------------------------------------------------------
+[ "$(id -u)" = 0 ] || die "run it as root: sudo bash $0 ${1:-}"
+for c in sgdisk partx wipefs mkfs.vfat mkfs.ext4 rsync mkinitcpio blkid findmnt lsblk systemd-machine-id-setup; do
+	command -v "$c" >/dev/null || die "'$c' is missing"
+done
+[ -b "$DISK" ] || die "$DISK not found. Is the M.2 detected? (start the PS5 with it inserted)"
+case "$DISK" in *[0-9]) P=${DISK}p ;; *) P=$DISK ;; esac
+BOOTP=${P}1
+ROOTP=${P}2
+
+rdisk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null || true)
+[ "/dev/$rdisk" != "$DISK" ] || die "$DISK is the drive this system is running from"
+[ -f "$USBBOOT/bzImage" ] && [ -f "$USBBOOT/cmdline.txt" ] || die "no bzImage/cmdline.txt in $USBBOOT (USB boot partition not mounted?)"
+[ -d "/usr/lib/modules/$KVER" ] || die "no modules for the running kernel $KVER"
+
+partx -u "$DISK" 2>/dev/null || partx -a "$DISK" 2>/dev/null || true
+if mount | grep -q "^$P"; then
+	die "an M.2 partition is mounted, unmount it first: $(mount | grep "^$P" | awk '{print $1" on "$3}' | tr '\n' ' ')"
+fi
+
+WORK=$(mktemp -d)
+cleanup() {
+	umount "$WORK/boot" 2>/dev/null || true
+	umount "$WORK/root" 2>/dev/null || true
+	rm -rf "$WORK"
+}
+trap cleanup EXIT
+mkdir -p "$WORK/root" "$WORK/boot"
+
+# --- full install: partition + copy ----------------------------------------------------------
+if [ "$MODE" = full ]; then
+	say "Full install to $DISK ($(lsblk -dno SIZE "$DISK" | tr -d ' '), $(lsblk -dno MODEL "$DISK" | sed 's/ *$//'))"
+	lsblk -o NAME,SIZE,FSTYPE,LABEL "$DISK"
+	used=$(df -B1 --output=used "$SRC" | tail -1 | tr -d ' ')
+	size=$(lsblk -bdno SIZE "$DISK")
+	[ "$used" -lt $((size - 2 * 1024 * 1024 * 1024)) ] || die "this system ($((used / 1024 / 1024 / 1024)) GB) doesn't fit on $DISK"
+	echo
+	echo "This ERASES everything on $DISK and copies this system to it ($((used / 1024 / 1024 / 1024)) GB used)."
+	printf 'Type ERASE to continue: '
+	read -r ans
+	[ "$ans" = ERASE ] || die "aborted, nothing changed"
+
+	say "Partitioning $DISK"
+	wipefs -aq "$DISK"
+	sgdisk -Z "$DISK" >/dev/null 2>&1
+	sgdisk -n1:0:+$BOOT_SIZE -t1:EF00 -c1:boot -n2:0:0 -t2:8300 -c2:root "$DISK" >/dev/null
+	partx -d "$DISK" 2>/dev/null || true
+	partx -a "$DISK"
+	sleep 1
+	[ -b "$BOOTP" ] && [ -b "$ROOTP" ] || die "the new partitions didn't appear"
+	mkfs.vfat -F32 -n "$BOOT_LABEL" "$BOOTP" >/dev/null
+	mkfs.ext4 -q -F -L "$ROOT_LABEL" "$ROOTP"
+
+	say "Copying the system (takes a while)"
+	mount "$ROOTP" "$WORK/root"
+	rsync -aHAX -x --info=progress2 \
+		--exclude='/proc/*' --exclude='/sys/*' --exclude='/dev/*' --exclude='/run/*' \
+		--exclude='/tmp/*' --exclude='/var/tmp/*' --exclude='/mnt/*' --exclude='/media/*' \
+		--exclude='/lost+found' --exclude='/boot/efi/*' --exclude='/swapfile' \
+		--exclude='/var/cache/pacman/pkg/*' \
+		"${SRC%/}/" "$WORK/root/"
+else
+	say "Boot files only, for the system already on $DISK"
+	[ -b "$BOOTP" ] && [ -b "$ROOTP" ] || die "$DISK has no partitions 1 and 2"
+	[ "$(blkid -s TYPE -o value "$BOOTP")" = vfat ] || die "$BOOTP is not a FAT boot partition"
+	mount "$ROOTP" "$WORK/root"
+	[ -e "$WORK/root/usr/lib/systemd/systemd" ] || die "$ROOTP doesn't look like a Linux system"
+	[ -d "$WORK/root/usr/lib/modules/$KVER" ] ||
+		die "the M.2 system has no modules for $KVER. Update the M.2 to the same kernel as this USB system first."
+fi
+
+ROOT_UUID=$(blkid -s UUID -o value "$ROOTP")
+BOOT_UUID=$(blkid -s UUID -o value "$BOOTP")
+[ -n "$ROOT_UUID" ] && [ -n "$BOOT_UUID" ] || die "couldn't read the M.2 partition UUIDs"
+
+if [ "$MODE" = full ]; then
+	say "fstab and machine id"
+	cat > "$WORK/root/etc/fstab" <<EOF
+# m2linux: this system on the M.2
+UUID=$ROOT_UUID / ext4 defaults,noatime 0 1
+UUID=$BOOT_UUID /boot/efi vfat defaults,fmask=0022,dmask=0022 0 2
+EOF
+	# a new machine id, so the M.2 copy and the USB system aren't the same machine on the network
+	rm -f "$WORK/root/etc/machine-id"
+	systemd-machine-id-setup --root="$WORK/root" >/dev/null
+fi
+
+# --- M.2 system: scan hook + boot files ------------------------------------------------------
+say "M.2 system: partition scan hook (keeps kernel updates bootable)"
+install_nvmescan "$WORK/root"
+CONF="$WORK/root/etc/mkinitcpio.conf"
+grep -q '^HOOKS=(' "$CONF" || die "unexpected HOOKS line in $CONF"
+if ! grep -q '^HOOKS=(.*\bnvmescan\b' "$CONF"; then
+	cp "$CONF" "$CONF.bak-m2linux"
+	sed -i 's/^\(HOOKS=(.*\bblock\b\)/\1 nvmescan/' "$CONF"
+fi
+grep -q '^HOOKS=(.*\bnvmescan\b' "$CONF" || die "couldn't add nvmescan to the M.2's mkinitcpio.conf"
+grep '^HOOKS=' "$CONF"
+
+say "M.2 boot partition: kernel $KVER, initrd, cmdline"
+CMDLINE=$(sed -E "s#(^| )root=[^ ]*#\1root=UUID=$ROOT_UUID#" "$USBBOOT/cmdline.txt" | head -1)
+case " $CMDLINE " in *" root=UUID=$ROOT_UUID "*) ;; *) CMDLINE="root=UUID=$ROOT_UUID $CMDLINE" ;; esac
+case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=ttyTitania0" ;; esac
+mount "$BOOTP" "$WORK/boot"
+cp "$USBBOOT/bzImage" "$WORK/boot/bzImage"
+mkinitcpio -c "$CONF" -S autodetect -k "$KVER" -g "$WORK/boot/initrd.img" > "$WORK/mk-m2.log" 2>&1 ||
+	{ tail -20 "$WORK/mk-m2.log"; die "building the M.2 initrd failed"; }
+printf '%s\n' "$CMDLINE" > "$WORK/boot/cmdline.txt"
+sync
+ls -l "$WORK/boot/bzImage" "$WORK/boot/initrd.img" "$WORK/boot/cmdline.txt" | awk '{print "  "$5"  "$NF}' | sed "s#$WORK/boot/##"
+
+# --- starter for internal storage ------------------------------------------------------------
+say "Starter for internal storage: $USBBOOT/m2-starter"
+install_nvmescan ""
+install_m2kexec
+cat > "$WORK/starter.conf" <<'EOF'
+MODULES=(nvme nls_iso8859-1)
+BINARIES=()
+FILES=()
+HOOKS=(base udev modconf block nvmescan m2kexec filesystems fsck)
+COMPRESSION="gzip"
+EOF
+mkdir -p "$USBBOOT/m2-starter"
+mkinitcpio -c "$WORK/starter.conf" -k "$KVER" -g "$USBBOOT/m2-starter/initrd.img" > "$WORK/mk-starter.log" 2>&1 ||
+	{ tail -20 "$WORK/mk-starter.log"; die "building the starter initrd failed"; }
+cp "$USBBOOT/bzImage" "$USBBOOT/m2-starter/bzImage"
+# The starter's fallback uses the M.2 root LABEL, not its UUID, so one prebuilt starter is
+# universal (every m2linux M.2 root is labelled "$ROOT_LABEL"). The real boot still reads the
+# M.2's own cmdline.txt (with that M.2's UUID) through the hand-off, so nothing is lost.
+STARTER_CMDLINE=$(printf '%s' "$CMDLINE" | sed -E "s#root=UUID=$ROOT_UUID#root=LABEL=$ROOT_LABEL#")
+printf '%s\n' "$STARTER_CMDLINE" > "$USBBOOT/m2-starter/cmdline.txt"
+[ -f "$USBBOOT/vram.txt" ] && cp "$USBBOOT/vram.txt" "$USBBOOT/m2-starter/vram.txt"
+sync
+ls -l "$USBBOOT/m2-starter/" | awk 'NR>1{print "  "$5"  "$NF}'
+
+say "Done"
+cat <<EOF
+M.2:      $DISK, root UUID=$ROOT_UUID, kernel $KVER
+Starter:  $USBBOOT/m2-starter/
+
+Next:
+ 1. Start the PS5 OS with this USB drive plugged in and run m2linux-installer.elf
+    (copies the starter to internal storage).
+ 2. Unplug the USB drive and run m2loader.elf: Linux starts from the M.2.
+
+Kernel updates: run Update PS5 CachyOS on the M.2 system as usual; the starter picks up the
+new kernel by itself.
+EOF
