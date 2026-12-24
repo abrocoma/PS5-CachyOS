@@ -25,7 +25,7 @@
 7. [Extras: boost, fan and video](#7-extras-boost-fan-and-video)
 8. [Troubleshooting](#8-troubleshooting)
 
-[Advanced](docs/advanced.md): the official image, building your own kernel, what's in this repo.
+[Boot from the M.2 with no USB (m2linux)](#boot-from-the-m2-with-no-usb-m2linux) &middot; [Advanced](docs/advanced.md): the official image, building your own kernel, what's in this repo.
 
 ---
 
@@ -200,6 +200,18 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 - The SSD can be on any port, also the front USB-C port. Wi-Fi should come back after waking (newer Wi-Fi driver); not tested here yet.
 - If the screen stays white after waking (seen at 1440p 144 Hz), the updater's wake fix switches TTYs once by itself; by hand: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>, then <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F1</kbd>.
 - Turn it off: remove `S3_RESUME_ENABLED=1` from `cmdline.txt` and restart.
+
+## Boot from the M.2 with no USB (m2linux)
+
+**Experimental.** Normally the loader reads the kernel from a USB drive on every boot. **m2linux** lets Linux start from an M.2 SSD with **no USB attached**, and kernel updates keep working. Full guide: **[m2linux/](m2linux/)**.
+
+In short:
+
+1. Get CachyOS onto the M.2 — `m2linux/install-to-m2.sh` (clones this system onto it), or you already have it there.
+2. In the **Linux Flasher**, open the **M2 menu → Set up USB-less boot** (it installs the starter to the PS5's internal storage). You can set the GPU **VRAM** for this boot there too.
+3. Run the **m2linux loader** with no USB — Linux boots from the M.2.
+
+Kernel updates: run **Update PS5 CachyOS** on the M.2 as usual; the starter picks up the new kernel by itself. A USB with the normal loader still works as a rescue path.
 
 ## 8. Troubleshooting
 
