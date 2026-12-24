@@ -170,6 +170,9 @@ run_here() {
 	CMDLINE=$(sed -E "s#(^| )root=[^ ]*#\1root=UUID=$RUUID#" /proc/cmdline)
 	case " $CMDLINE " in *" root=UUID=$RUUID "*) ;; *) CMDLINE="root=UUID=$RUUID $CMDLINE" ;; esac
 	case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=ttyTitania0" ;; esac
+	# Wi-Fi (moal/mlan) doesn't survive the kexec hand-off — it comes up D3cold and the probe fails,
+	# costing boot time for nothing. Blacklist it for m2linux boots; use a cold boot if you need Wi-Fi.
+	case " $CMDLINE " in *modprobe.blacklist=moal*) ;; *) CMDLINE="$CMDLINE modprobe.blacklist=moal,mlan" ;; esac
 	printf '%s\n' "$CMDLINE" > "$BOOT/cmdline.txt"
 
 	# starter -> STARTER_OUT
@@ -320,6 +323,8 @@ say "M.2 boot partition: kernel $KVER, initrd, cmdline"
 CMDLINE=$(sed -E "s#(^| )root=[^ ]*#\1root=UUID=$ROOT_UUID#" "$USBBOOT/cmdline.txt" | head -1)
 case " $CMDLINE " in *" root=UUID=$ROOT_UUID "*) ;; *) CMDLINE="root=UUID=$ROOT_UUID $CMDLINE" ;; esac
 case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=ttyTitania0" ;; esac
+# Wi-Fi (moal/mlan) doesn't survive the kexec hand-off; blacklist it so m2linux boots don't stall.
+case " $CMDLINE " in *modprobe.blacklist=moal*) ;; *) CMDLINE="$CMDLINE modprobe.blacklist=moal,mlan" ;; esac
 mount "$BOOTP" "$WORK/boot"
 cp "$USBBOOT/bzImage" "$WORK/boot/bzImage"
 mkinitcpio -c "$CONF" -S autodetect -k "$KVER" -g "$WORK/boot/initrd.img" > "$WORK/mk-m2.log" 2>&1 ||
