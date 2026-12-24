@@ -28,13 +28,18 @@ ROOT_LABEL=cachyos-m2
 BOOT_SIZE=1G
 KVER=$(uname -r)
 
-case "${1:-}" in
-	--full) MODE=full ;;
-	--boot-only) MODE=boot ;;
-	--here) MODE=here ;;
-	--menu|"") MODE=menu ;;
-	*) echo "usage: $0 [--full | --boot-only | --here]   (no option = menu)" >&2; exit 2 ;;
-esac
+MODE=menu
+WANT_STARTER=0   # the starter is universal (hosted, the Flasher downloads it); build it locally only on request
+for a in "$@"; do
+	case "$a" in
+		--full) MODE=full ;;
+		--boot-only) MODE=boot ;;
+		--here) MODE=here ;;
+		--menu) MODE=menu ;;
+		--with-starter) WANT_STARTER=1 ;;
+		*) echo "usage: $0 [--full | --boot-only | --here] [--with-starter]   (no option = menu)" >&2; exit 2 ;;
+	esac
+done
 HOME_DIR=$(getent passwd "${SUDO_USER:-root}" 2>/dev/null | cut -d: -f6); [ -d "$HOME_DIR" ] || HOME_DIR=/root
 STARTER_OUT=${M2_STARTER_OUT:-$HOME_DIR/Desktop/m2-starter}   # where --here writes the starter files
 
@@ -175,19 +180,23 @@ run_here() {
 	case " $CMDLINE " in *modprobe.blacklist=moal*) ;; *) CMDLINE="$CMDLINE modprobe.blacklist=moal,mlan" ;; esac
 	printf '%s\n' "$CMDLINE" > "$BOOT/cmdline.txt"
 
-	# starter -> STARTER_OUT
-	say "Starter files -> $STARTER_OUT"
-	STARTER_BZ="$BOOT/bzImage"; STARTER_VRAM="$BOOT/vram.txt"
-	build_starter "$STARTER_OUT" "$CMDLINE"
-	chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "$STARTER_OUT" 2>/dev/null || true
+	# starter (universal — the Flasher downloads it; build locally only with --with-starter)
+	if [ "$WANT_STARTER" = 1 ]; then
+		say "Starter files -> $STARTER_OUT"
+		STARTER_BZ="$BOOT/bzImage"; STARTER_VRAM="$BOOT/vram.txt"
+		build_starter "$STARTER_OUT" "$CMDLINE"
+		chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "$STARTER_OUT" 2>/dev/null || true
+	else
+		say "Starter: skipped (use the Linux Flasher's \"Set up USB-less boot\", or --with-starter to build it here)"
+	fi
 	sync
 	say "Done"
+	echo "M.2 boot files set up in $BOOT (root UUID=$RUUID)."
+	[ "$WANT_STARTER" = 1 ] && echo "Starter files: $STARTER_OUT  ($(ls "$STARTER_OUT" 2>/dev/null | tr '\n' ' '))"
 	cat <<EOF
-M.2 boot files set up in $BOOT (root UUID=$RUUID).
-Starter files: $STARTER_OUT  ($(ls "$STARTER_OUT" 2>/dev/null | tr '\n' ' '))
 
 Put the starter on internal storage (/data/ps5-linux/), one of:
- - Linux Flasher -> "Set up USB-less boot", or
+ - Linux Flasher -> "Set up USB-less boot" (downloads the universal starter), or
  - FTP the three files to /data/ps5-linux/, or
  - copy them to a USB as m2-starter/ and run m2linux-installer.elf.
 Then run m2loader.elf with no USB.
@@ -333,38 +342,42 @@ printf '%s\n' "$CMDLINE" > "$WORK/boot/cmdline.txt"
 sync
 ls -l "$WORK/boot/bzImage" "$WORK/boot/initrd.img" "$WORK/boot/cmdline.txt" | awk '{print "  "$5"  "$NF}' | sed "s#$WORK/boot/##"
 
-# --- starter for internal storage ------------------------------------------------------------
-say "Starter for internal storage: $USBBOOT/m2-starter"
-install_nvmescan ""
-install_m2kexec
-cat > "$WORK/starter.conf" <<'EOF'
+# --- starter for internal storage (universal — the Flasher downloads it; --with-starter to build) ---
+if [ "$WANT_STARTER" = 1 ]; then
+	say "Starter for internal storage: $USBBOOT/m2-starter"
+	install_nvmescan ""
+	install_m2kexec
+	cat > "$WORK/starter.conf" <<'EOF'
 MODULES=(nvme nls_iso8859-1)
 BINARIES=()
 FILES=()
 HOOKS=(base udev modconf block nvmescan m2kexec filesystems fsck)
 COMPRESSION="gzip"
 EOF
-mkdir -p "$USBBOOT/m2-starter"
-mkinitcpio -c "$WORK/starter.conf" -k "$KVER" -g "$USBBOOT/m2-starter/initrd.img" > "$WORK/mk-starter.log" 2>&1 ||
-	{ tail -20 "$WORK/mk-starter.log"; die "building the starter initrd failed"; }
-cp "$USBBOOT/bzImage" "$USBBOOT/m2-starter/bzImage"
-# The starter's fallback uses the M.2 root LABEL, not its UUID, so one prebuilt starter is
-# universal (every m2linux M.2 root is labelled "$ROOT_LABEL"). The real boot still reads the
-# M.2's own cmdline.txt (with that M.2's UUID) through the hand-off, so nothing is lost.
-STARTER_CMDLINE=$(printf '%s' "$CMDLINE" | sed -E "s#root=UUID=$ROOT_UUID#root=LABEL=$ROOT_LABEL#")
-printf '%s\n' "$STARTER_CMDLINE" > "$USBBOOT/m2-starter/cmdline.txt"
-[ -f "$USBBOOT/vram.txt" ] && cp "$USBBOOT/vram.txt" "$USBBOOT/m2-starter/vram.txt"
-sync
-ls -l "$USBBOOT/m2-starter/" | awk 'NR>1{print "  "$5"  "$NF}'
+	mkdir -p "$USBBOOT/m2-starter"
+	mkinitcpio -c "$WORK/starter.conf" -k "$KVER" -g "$USBBOOT/m2-starter/initrd.img" > "$WORK/mk-starter.log" 2>&1 ||
+		{ tail -20 "$WORK/mk-starter.log"; die "building the starter initrd failed"; }
+	cp "$USBBOOT/bzImage" "$USBBOOT/m2-starter/bzImage"
+	# The starter's fallback uses the M.2 root LABEL, not its UUID, so one prebuilt starter is
+	# universal (every m2linux M.2 root is labelled "$ROOT_LABEL"). The real boot still reads the
+	# M.2's own cmdline.txt (with that M.2's UUID) through the hand-off, so nothing is lost.
+	STARTER_CMDLINE=$(printf '%s' "$CMDLINE" | sed -E "s#root=UUID=$ROOT_UUID#root=LABEL=$ROOT_LABEL#")
+	printf '%s\n' "$STARTER_CMDLINE" > "$USBBOOT/m2-starter/cmdline.txt"
+	[ -f "$USBBOOT/vram.txt" ] && cp "$USBBOOT/vram.txt" "$USBBOOT/m2-starter/vram.txt"
+	sync
+	ls -l "$USBBOOT/m2-starter/" | awk 'NR>1{print "  "$5"  "$NF}'
+else
+	say "Starter: skipped (use the Linux Flasher's \"Set up USB-less boot\", or --with-starter to build it)"
+fi
 
 say "Done"
+echo "M.2:      $DISK, root UUID=$ROOT_UUID, kernel $KVER"
+[ "$WANT_STARTER" = 1 ] && echo "Starter:  $USBBOOT/m2-starter/"
 cat <<EOF
-M.2:      $DISK, root UUID=$ROOT_UUID, kernel $KVER
-Starter:  $USBBOOT/m2-starter/
 
 Next:
- 1. Start the PS5 OS with this USB drive plugged in and run m2linux-installer.elf
-    (copies the starter to internal storage).
+ 1. Put the starter on PS5 internal storage: the Linux Flasher's "Set up USB-less boot"
+    (downloads the universal starter), or $([ "$WANT_STARTER" = 1 ] && echo "copy $USBBOOT/m2-starter to a USB and run m2linux-installer.elf" || echo "FTP it to /data/ps5-linux/").
  2. Unplug the USB drive and run m2loader.elf: Linux starts from the M.2.
 
 Kernel updates: run Update PS5 CachyOS on the M.2 system as usual; the starter picks up the
