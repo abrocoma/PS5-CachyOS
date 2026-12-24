@@ -493,8 +493,8 @@ if has_hwcon; then
 fi
 # ps5-linux-tools builds ps5_control with make + a C compiler; the image has neither
 boost_step() {
-	{ command -v make >/dev/null && command -v cc >/dev/null; } ||
-		sudo pacman -S --needed --noconfirm make gcc || return 1
+	{ command -v make >/dev/null && command -v cc >/dev/null && command -v git >/dev/null; } ||
+		sudo pacman -S --needed --noconfirm make gcc git || return 1
 	d=$(mktemp -d) && git clone -q --depth 1 https://github.com/ps5-linux/ps5-linux-tools "$d/src" &&
 		(cd "$d/src" && sudo ./install.sh) || { rm -rf "$d"; return 1; }
 	rm -rf "$d"
@@ -518,6 +518,7 @@ dns_step() {
 # NotHavocc's PS5 Hardware Control (github.com/NotHavocc/ps5-hwcon-gui). --force: its CPU page
 # needs a kernel with a cpufreq driver; without one the rest of the app still works.
 hwcon_step() {
+	command -v git >/dev/null || sudo pacman -S --needed --noconfirm git || return 1
 	d=$(mktemp -d) && git -c advice.detachedHead=false clone -q --depth 1 ${HWCON_NEW:+--branch "$HWCON_NEW"} https://github.com/NotHavocc/ps5-hwcon-gui "$d/src" &&
 		(cd "$d/src" && bash ./install.sh --force) || { rm -rf "$d"; return 1; }
 	rm -rf "$d"
