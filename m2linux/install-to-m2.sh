@@ -457,7 +457,7 @@ if [ "$MODE" = full ]; then
 		[ "$probe" = ps5 ] || die "this M.2 isn't formatted by the PS5. Format it in the PS5 OS first (Settings > Storage), then run this again. Nothing changed."
 		echo "Layout: ps5. The drive was formatted by the PS5: its header stays, Linux goes after it."
 	else
-		echo "Layout: plain. Insert this drive AFTER the PS logo at every start, or the PS5 OS asks to format it."
+		echo "Layout: plain. Gen3 drive: insert it AFTER the PS logo at every start, or the PS5 rejects it and tells you to power off and unplug it."
 		[ "$probe" = ps5 ] ||
 			echo "If the M.2 is always plugged in (Gen4): stop here, format it in the PS5 OS first, then run this again."
 	fi

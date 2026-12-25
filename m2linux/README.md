@@ -43,9 +43,10 @@ There are two layouts; the script picks one by looking at the drive:
   `--check` must say `Result: ps5`, and the install says `Layout: ps5`. The PS5's own header stays on
   the drive, so the PS5 doesn't ask to format it.
 - **M.2 the PS5 doesn't support (Gen3):** gets a normal partition table (`Layout: plain`). Insert it
-  after the PS logo at every start, or the PS5 asks to format it.
+  after the PS logo at every start. If it is in earlier, the PS5 rejects it and tells you to power off and
+  unplug it.
 
-If the PS5 ever asks to format the M.2, say no: it would erase Linux.
+If the PS5 ever asks to format a Gen4 M.2, say no: it would erase Linux.
 
 ## Built-in Wi-Fi
 
