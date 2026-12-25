@@ -21,8 +21,8 @@
 #   sudo bash install-to-m2.sh --here       From INSIDE the booted M.2: set up its boot files + starter
 #                                           in place. Nothing is erased. Starter written to ~/Desktop/m2-starter.
 #
-# Afterwards: start the PS5 OS with the USB drive plugged in and run m2linux-installer.elf (it copies
-# the starter to internal storage), unplug the USB drive, then run m2loader.elf.
+# Afterwards, in the PS5 OS: load Linux_Flasher.elf, press M2 > "Set up USB-less boot", unplug the USB
+# drive, then load m2loader.elf. Guide: https://github.com/abrocoma/PS5-CachyOS/tree/main/m2linux
 #
 # How it starts: m2loader loads the starter from /data/ps5-linux on internal storage. The starter scans
 # the M.2 and kexecs the kernel on the M.2's boot partition, so kernel updates made on the M.2 apply
@@ -352,11 +352,10 @@ run_here() {
 	[ "$WANT_STARTER" = 1 ] && echo "Starter files: $STARTER_OUT  ($(ls "$STARTER_OUT" 2>/dev/null | tr '\n' ' '))"
 	cat <<EOF
 
-Put the starter on internal storage (/data/ps5-linux/), one of:
- - Linux Flasher -> "Set up USB-less boot" (downloads the universal starter), or
- - FTP the three files to /data/ps5-linux/, or
- - copy them to a USB as m2-starter/ and run m2linux-installer.elf.
-Then run m2loader.elf with no USB.
+Next, in the PS5 OS (skip 1 if you did it before):
+ 1. Load Linux_Flasher.elf and press M2 > "Set up USB-less boot".
+ 2. Load m2loader.elf with no USB drive: Linux starts from the M.2.
+Downloads: https://github.com/abrocoma/PS5-Linux-Flasher/releases/latest
 EOF
 }
 
@@ -604,9 +603,9 @@ fi
 cat <<EOF
 
 Next:
- 1. Put the starter on PS5 internal storage: the Linux Flasher's "Set up USB-less boot"
-    (downloads the universal starter), or $([ "$WANT_STARTER" = 1 ] && echo "copy $USBBOOT/m2-starter to a USB and run m2linux-installer.elf" || echo "FTP it to /data/ps5-linux/").
- 2. Unplug the USB drive and run m2loader.elf: Linux starts from the M.2.
+ 1. Go back to the PS5 OS, load Linux_Flasher.elf and press M2 > "Set up USB-less boot".
+ 2. Unplug the USB drive and load m2loader.elf: Linux starts from the M.2.
+Downloads: https://github.com/abrocoma/PS5-Linux-Flasher/releases/latest
 
 Kernel updates: run Update PS5 CachyOS on the M.2 system as usual; the starter picks up the
 new kernel by itself.

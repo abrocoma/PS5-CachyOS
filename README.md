@@ -207,9 +207,9 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 
 In short:
 
-1. Get CachyOS onto the M.2 — `m2linux/install-to-m2.sh` (clones this system onto it), or you already have it there. **A full install erases the M.2, PS5 games included.** Gen4 drive that stays plugged in: format it in the PS5 settings first ([steps](m2linux/README.md#installing-to-the-m2)).
-2. In the **Linux Flasher**, open the **M2 menu → Set up USB-less boot** (it installs the starter to the PS5's internal storage). You can set the GPU **VRAM** for this boot there too.
-3. Run the **m2linux loader** with no USB — Linux boots from the M.2.
+1. Get CachyOS onto the M.2 — [install-to-m2.sh](m2linux/install-to-m2.sh) (clones this system onto it), or you already have it there. **A full install erases the M.2, PS5 games included.** Gen4 drive that stays plugged in: format it in the PS5 settings first ([steps](m2linux/README.md#installing-to-the-m2)).
+2. On the PS5, load the [Linux Flasher](https://github.com/abrocoma/PS5-Linux-Flasher/releases/latest) and open the **M2 menu → Set up USB-less boot** (it installs the starter to the PS5's internal storage). You can set the GPU **VRAM** for this boot there too.
+3. Load [m2loader.elf](https://github.com/abrocoma/PS5-Linux-Flasher/releases/latest/download/m2loader.elf) with no USB — Linux boots from the M.2.
 
 Kernel updates: run **Update PS5 CachyOS** on the M.2 as usual; the starter picks up the new kernel by itself. A USB with the normal loader still works as a rescue path.
 

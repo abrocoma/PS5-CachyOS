@@ -1,35 +1,36 @@
-# m2linux — boot PS5 Linux from the M.2 with no USB attached (experimental)
+# Start PS5 Linux from the M.2 without USB (m2linux, experimental)
 
-m2linux lets Linux start from the internal M.2 without a USB drive plugged in, and keeps kernel
-updates working. Three parts:
+CachyOS runs from the M.2 with no USB drive plugged in, and kernel updates keep working.
 
-- **m2loader** — the ps5-linux loader with one extra search path (`/data/ps5-linux/`), so it boots
-  a small *starter* from internal storage when no USB is present.
-- **starter** — a tiny kernel + initrd on internal storage. On boot it scans the M.2 and `kexec`s
-  the kernel on the M.2's boot partition, so updates made on the M.2 apply without touching internal
-  storage. If the hand-off fails it boots the M.2 directly.
-- **install-to-m2.sh** — sets up the M.2 (and optionally clones the running system to it).
+## What you need
 
-## How the pieces fit
+| File | What it does | Where it runs |
+|---|---|---|
+| [install-to-m2.sh](install-to-m2.sh) | Copies CachyOS to the M.2 | CachyOS, started from USB |
+| [Linux_Flasher.elf](https://github.com/abrocoma/PS5-Linux-Flasher/releases/latest/download/Linux_Flasher.elf) | Puts the starter files on the PS5's internal storage and sets the VRAM ([about the Linux Flasher](https://github.com/abrocoma/PS5-Linux-Flasher)) | PS5, as a payload |
+| [m2loader.elf](https://github.com/abrocoma/PS5-Linux-Flasher/releases/latest/download/m2loader.elf) | Starts Linux from the M.2 | PS5, as a payload |
 
-1. Get CachyOS onto the M.2 (clone with `install-to-m2.sh`, or you already have it).
-2. Put the starter on internal storage (`/data/ps5-linux/`): via the Linux Flasher, or FTP the three
-   files there, or the `m2linux-installer` payload reading `m2-starter/` from a USB.
-3. Run `m2loader` with no USB — Linux starts from the M.2.
+## Steps
 
-The starter is universal: it boots whatever kernel is on the M.2, and its fall-back uses
-`root=LABEL=cachyos-m2`, so one prebuilt starter works for every install.
+1. **Install CachyOS on the M.2** from a CachyOS USB: [Installing to the M.2](#installing-to-the-m2).
+   Already on the M.2? Start it and run `sudo bash install-to-m2.sh --here` there; nothing is erased.
+2. **Set up the PS5, once.** Go back to the PS5 system with an internet connection, load
+   `Linux_Flasher.elf` and press **M2 → Set up USB-less boot**. You can set the GPU VRAM in the same menu.
+3. **Start Linux.** Unplug the USB drive and load `m2loader.elf`. Do this at every start.
+   Gen3 M.2: insert it after the PS logo, before you load it.
 
-The easiest way to do step 2 is the **Linux Flasher's M2 menu** ("Set up USB-less boot"), which also
-**sets the GPU VRAM** for USB-less boots (it writes `/data/ps5-linux/vram.txt`, which the loader reads —
-PS5 Hardware Control can't set VRAM in this mode).
+**Updates:** run **Update PS5 CachyOS** on the M.2 as usual. Steps 1 and 2 don't have to be repeated.
+
+**If it doesn't start:** plug in your CachyOS USB and use the normal loader.
 
 ## Installing to the M.2
+
+This is step 1 of the [steps above](#steps).
 
 > **A full install erases the whole M.2, PS5 games included.** Move games you want to keep to
 > internal storage first.
 
-Start CachyOS from USB with the M.2 inserted and an internet connection, then:
+Start [CachyOS from USB](../README.md) with the M.2 inserted and an internet connection, then:
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/m2linux/install-to-m2.sh
@@ -58,5 +59,18 @@ Already installed with an older version? Download the script again **on the M.2 
 `sudo bash install-to-m2.sh --here`. Nothing is erased; it also renews the boot files. If it says there is
 no firmware file, copy `lib/nxp/pcieuartiw620_combo_v1.bin` from your USB's boot partition to
 `/usr/lib/firmware/nxp/` on the M.2.
+
+## How it works
+
+- `m2loader.elf` is the ps5-linux loader with one extra search path. Without USB it loads a small *starter*
+  (a kernel and initrd) from `/data/ps5-linux/` on internal storage.
+- The starter finds the M.2 and switches (`kexec`) to the kernel on its boot partition. That's why updates
+  on the M.2 work without touching internal storage. If the switch fails, it starts the M.2 system directly.
+- The starter is the same for every install: it finds the M.2 system by its label, `cachyos-m2`.
+- The Flasher saves the VRAM setting in `/data/ps5-linux/vram.txt`. PS5 Hardware Control can't set the VRAM
+  for starts without USB.
+
+**Without the Flasher:** download `bzImage`, `initrd.img` and `cmdline.txt` from the
+[starter release](https://github.com/abrocoma/PS5-CachyOS/releases/tag/m2linux-starter-pc8fe5) and copy them to `/data/ps5-linux/` over FTP.
 
 **Experimental.** Thanks to Aliakbar for the first test on a real Gen4 drive.
