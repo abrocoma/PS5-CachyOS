@@ -19,6 +19,10 @@ CachyOS runs from the M.2 with no USB drive plugged in, and kernel updates keep 
 3. **Start Linux.** Unplug the USB drive and load `m2loader.elf`. Do this at every start.
    Gen3 M.2: insert it after the PS logo, before you load it.
 
+The Flasher's M2 menu (step 2):
+
+![M2 menu in Linux Flasher](../docs/images/flasher-m2-menu.png)
+
 **Updates:** run **Update PS5 CachyOS** on the M.2 as usual. Steps 1 and 2 don't have to be repeated.
 
 **If it doesn't start:** plug in your CachyOS USB and use the normal loader.
