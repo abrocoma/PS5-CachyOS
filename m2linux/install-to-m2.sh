@@ -144,6 +144,59 @@ help() {
 EOF
 }
 
+# --- built-in Wi-Fi --------------------------------------------------------------------------
+# $1 = root of the M.2 system ("" = this one), $2 = boot folder that may hold the firmware file the
+# loader copies from the console. Without a USB drive nothing else brings that file to the M.2.
+setup_wifi() {
+	local fw=nxp/pcieuartiw620_combo_v1.bin f="$1/usr/local/sbin/ps5-stage-firmware" t
+	if [ ! -e "$1/usr/lib/firmware/$fw" ]; then
+		if [ -f "$2/lib/$fw" ]; then
+			install -Dm644 "$2/lib/$fw" "$1/usr/lib/firmware/$fw"
+		else
+			echo "Wi-Fi: no firmware file in $2/lib/nxp. Start once from USB with the normal loader, then run this again."
+		fi
+	fi
+	[ -f "$f" ] || { echo "Wi-Fi: $f not found, skipped"; return 0; }
+	if ! grep -q '^restore_bars()' "$f"; then
+		grep -q '^modprobe moal' "$f" || { echo "Wi-Fi: unknown $f, skipped"; return 0; }
+		t=$(mktemp)
+		cat > "$t" <<'EOF'
+
+# After a kexec (m2linux hand-off, warm restart) the Wi-Fi chip has lost its PCI
+# addresses. The driver would then reset it, which leaves it dead until a power-off
+# and holds up the boot for 70 s. Write back the addresses the kernel assigned.
+restore_bars() {
+    command -v setpci >/dev/null || return 0
+    for dev in /sys/bus/pci/devices/*; do
+        [ "$(cat "$dev/vendor")" = 0x1b4b ] && [ "$(cat "$dev/device")" = 0x2b56 ] || continue
+        slot=${dev##*/}
+        [ ! -e "$dev/driver" ] || continue
+        # the low 4 bits are fixed type flags: a lost address reads 0000000c
+        [ $((0x$(setpci -s "$slot" BASE_ADDRESS_0) & ~0xf)) -eq 0 ] || continue
+        n=0
+        while read -r start _ flags; do
+            case $n in 0|2|4)
+                # 64-bit prefetchable memory, below 4 GB
+                [ $((start)) -gt 0 ] && [ $((start)) -lt 4294967296 ] || return 0
+                setpci -s "$slot" BASE_ADDRESS_$n="$(printf %x $((start | 0xc)))" BASE_ADDRESS_$((n + 1))=0
+            esac
+            n=$((n + 1)); [ $n -lt 6 ] || break
+        done < "$dev/resource"
+        echo "Wi-Fi: PCI addresses restored on $slot"
+    done
+}
+restore_bars || true
+
+EOF
+		cp -p "$f" "$f.bak-m2linux"
+		awk -v add="$t" '/^modprobe moal/ && !d { while ((getline l < add) > 0) print l; d=1 } { print }' "$f.bak-m2linux" > "$f"
+		rm -f "$t"
+		sh -n "$f" || { cp -p "$f.bak-m2linux" "$f"; echo "Wi-Fi: change failed, old script kept"; return 0; }
+	fi
+	[ -x "$1/usr/bin/setpci" ] || echo "Wi-Fi: 'setpci' is missing on the M.2 system: install pciutils there"
+	echo "Wi-Fi: ready for starts without USB"
+}
+
 # --- disk layout -----------------------------------------------------------------------------
 # m2disk probe DISK          prints ps5 | pc | blank: what the start of the drive looks like
 # m2disk write DISK MIB      ps5 layout: GPT at sector 65536 like m2_init, partition 1 = MIB (EFI),
@@ -279,8 +332,8 @@ run_here() {
 	CMDLINE=$(sed -E "s#(^| )root=[^ ]*#\1root=UUID=$RUUID#" /proc/cmdline)
 	case " $CMDLINE " in *" root=UUID=$RUUID "*) ;; *) CMDLINE="root=UUID=$RUUID $CMDLINE" ;; esac
 	case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=ttyTitania0" ;; esac
-	# Wi-Fi (moal/mlan) doesn't survive the kexec hand-off — it comes up D3cold and the probe fails,
-	# costing boot time for nothing. Blacklist it for m2linux boots; use a cold boot if you need Wi-Fi.
+	setup_wifi "" "$BOOT"
+	# Keep udev from loading the Wi-Fi driver first: ps5-stage-firmware does, after restoring its addresses.
 	case " $CMDLINE " in *modprobe.blacklist=moal*) ;; *) CMDLINE="$CMDLINE modprobe.blacklist=moal,mlan" ;; esac
 	printf '%s\n' "$CMDLINE" > "$BOOT/cmdline.txt"
 
@@ -502,7 +555,8 @@ say "M.2 boot partition: kernel $KVER, initrd, cmdline"
 CMDLINE=$(sed -E "s#(^| )root=[^ ]*#\1root=UUID=$ROOT_UUID#" "$USBBOOT/cmdline.txt" | head -1)
 case " $CMDLINE " in *" root=UUID=$ROOT_UUID "*) ;; *) CMDLINE="root=UUID=$ROOT_UUID $CMDLINE" ;; esac
 case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=ttyTitania0" ;; esac
-# Wi-Fi (moal/mlan) doesn't survive the kexec hand-off; blacklist it so m2linux boots don't stall.
+setup_wifi "$WORK/root" "$USBBOOT"
+# Keep udev from loading the Wi-Fi driver first: ps5-stage-firmware does, after restoring its addresses.
 case " $CMDLINE " in *modprobe.blacklist=moal*) ;; *) CMDLINE="$CMDLINE modprobe.blacklist=moal,mlan" ;; esac
 mount "$BOOTP" "$WORK/boot"
 cp "$USBBOOT/bzImage" "$WORK/boot/bzImage"

@@ -47,4 +47,15 @@ There are two layouts; the script picks one by looking at the drive:
 
 If the PS5 ever asks to format the M.2, say no: it would erase Linux.
 
+## Built-in Wi-Fi
+
+The PS5's built-in Wi-Fi works without USB too. The installer sets it up: it repairs the Wi-Fi chip's
+addresses at startup (they can get lost in the hand-off) and copies the Wi-Fi firmware that the normal loader
+took from your console.
+
+Already installed with an older version? Download the script again **on the M.2 system** and run
+`sudo bash install-to-m2.sh --here`. Nothing is erased; it also renews the boot files. If it says there is
+no firmware file, copy `lib/nxp/pcieuartiw620_combo_v1.bin` from your USB's boot partition to
+`/usr/lib/firmware/nxp/` on the M.2.
+
 **Experimental.** Thanks to Aliakbar for the first test on a real Gen4 drive.
