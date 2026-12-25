@@ -24,4 +24,27 @@ The easiest way to do step 2 is the **Linux Flasher's M2 menu** ("Set up USB-les
 **sets the GPU VRAM** for USB-less boots (it writes `/data/ps5-linux/vram.txt`, which the loader reads —
 PS5 Hardware Control can't set VRAM in this mode).
 
-**Experimental.** `install-to-m2.sh` can erase the M.2 — read it first.
+## Installing to the M.2
+
+> **A full install erases the whole M.2, PS5 games included.** Move games you want to keep to
+> internal storage first.
+
+Start CachyOS from USB with the M.2 inserted and an internet connection, then:
+
+```bash
+curl -fLO https://raw.githubusercontent.com/abrocoma/PS5-CachyOS/main/m2linux/install-to-m2.sh
+sudo bash install-to-m2.sh --check   # only looks, changes nothing
+sudo bash install-to-m2.sh --full
+```
+
+There are two layouts; the script picks one by looking at the drive:
+
+- **M.2 that stays plugged in (Gen4):** format it in the PS5 settings first, not from Linux or a PC.
+  `--check` must say `Result: ps5`, and the install says `Layout: ps5`. The PS5's own header stays on
+  the drive, so the PS5 doesn't ask to format it.
+- **M.2 the PS5 doesn't support (Gen3):** gets a normal partition table (`Layout: plain`). Insert it
+  after the PS logo at every start, or the PS5 asks to format it.
+
+If the PS5 ever asks to format the M.2, say no: it would erase Linux.
+
+**Experimental.** Thanks to Aliakbar for the first test on a real Gen4 drive.

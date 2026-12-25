@@ -2,13 +2,22 @@
 # m2linux: put Linux on the PS5 M.2 so it starts with no USB drive attached.
 #
 # EXPERIMENTAL. The full install ERASES the target M.2. Review it before running, and only use
-# it on a drive you can lose. Tested piecemeal; the full partition+copy path is not yet proven.
+# it on a drive you can lose. PS5 games on the M.2 are deleted too: move them to the console's
+# internal storage first (PS5 Settings > Storage).
+#
+# Two disk layouts, picked by itself:
+#   ps5    For an M.2 that stays plugged in (Gen4). Format it in the PS5 OS first. The PS5's own
+#          header at the start of the drive is kept and the Linux partitions go after it, where the
+#          PS5 Linux kernel looks for them, so the PS5 OS shouldn't ask to format the drive again.
+#   plain  A normal GPT, for drives the PS5 OS doesn't accept (Gen3): insert them after the PS logo.
+# Force one with --layout=ps5 or --layout=plain.
 #
 # Run it as root. With no option it shows a menu and picks the right mode for your situation:
 #   sudo bash install-to-m2.sh              Menu (recommended).
 #   sudo bash install-to-m2.sh --full       From USB: ERASES the M.2 and clones this running system to it.
 #   sudo bash install-to-m2.sh --boot-only  From USB, M.2 already has CachyOS: (re)build the boot files
 #                                           and starter only. Nothing is erased.
+#   sudo bash install-to-m2.sh --check      Only looks: which layout this M.2 would get. Changes nothing.
 #   sudo bash install-to-m2.sh --here       From INSIDE the booted M.2: set up its boot files + starter
 #                                           in place. Nothing is erased. Starter written to ~/Desktop/m2-starter.
 #
@@ -25,19 +34,22 @@ SRC=${M2_SRC:-/}                   # system to copy (full install)
 USBBOOT=${M2_USBBOOT:-/boot/efi}   # USB boot partition; the starter goes to $USBBOOT/m2-starter
 BOOT_LABEL=CACHYBOOT
 ROOT_LABEL=cachyos-m2
-BOOT_SIZE=1G
+BOOT_MIB=1024
 KVER=$(uname -r)
 
 MODE=menu
+LAYOUT=auto
 WANT_STARTER=0   # the starter is universal (hosted, the Flasher downloads it); build it locally only on request
 for a in "$@"; do
 	case "$a" in
 		--full) MODE=full ;;
+		--check) MODE=check ;;
 		--boot-only) MODE=boot ;;
 		--here) MODE=here ;;
 		--menu) MODE=menu ;;
 		--with-starter) WANT_STARTER=1 ;;
-		*) echo "usage: $0 [--full | --boot-only | --here] [--with-starter]   (no option = menu)" >&2; exit 2 ;;
+		--layout=ps5|--layout=plain) LAYOUT=${a#--layout=} ;;
+		*) echo "usage: $0 [--full [--layout=ps5|plain] | --check | --boot-only | --here] [--with-starter]   (no option = menu)" >&2; exit 2 ;;
 	esac
 done
 HOME_DIR=$(getent passwd "${SUDO_USER:-root}" 2>/dev/null | cut -d: -f6); [ -d "$HOME_DIR" ] || HOME_DIR=/root
@@ -47,8 +59,8 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 say() { printf '\n== %s\n' "$*"; }
 
 # --- mkinitcpio hooks ------------------------------------------------------------------------
-# nvmescan: the PS5 kernel only reads an M.2 GPT at a PS5-specific offset, so a normal GPT shows no
-# partitions. partx reads it in userspace before root is mounted. Goes into the M.2 system (so
+# nvmescan: the PS5 kernel only reads an M.2 GPT at a PS5-specific offset (= the ps5 layout), so a
+# normal GPT (the plain layout) shows no partitions. partx reads it in userspace before root is mounted. Goes into the M.2 system (so
 # initrds built by the updater there keep booting) and into this system (for the starter).
 install_nvmescan() {
 	local d="$1"
@@ -59,6 +71,12 @@ run_hook() {
     local i=0
     while [ ! -b /dev/nvme0n1 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
     [ -b /dev/nvme0n1 ] || return 0
+    udevadm settle -t 5 2>/dev/null
+    # PS5 layout (GPT at sector 65537): the kernel reads it itself, just wait for the partitions.
+    if [ "$(dd if=/dev/nvme0n1 bs=512 skip=65537 count=1 2>/dev/null | head -c 8)" = "EFI PART" ]; then
+        i=0
+        while [ ! -b /dev/nvme0n1p2 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+    fi
     i=0
     while [ ! -b /dev/nvme0n1p2 ] && [ $i -lt 10 ]; do
         partx -a /dev/nvme0n1 2>/dev/kmsg
@@ -123,6 +141,92 @@ build() {
 help() {
     echo "m2linux starter: kexec the kernel on the M.2 boot partition, else boot the M.2 directly."
 }
+EOF
+}
+
+# --- disk layout -----------------------------------------------------------------------------
+# m2disk probe DISK          prints ps5 | pc | blank: what the start of the drive looks like
+# m2disk write DISK MIB      ps5 layout: GPT at sector 65536 like m2_init, partition 1 = MIB (EFI),
+#                            partition 2 = the rest. Prints "start size" (sectors) for both.
+#                            Never writes to the first 65536 or the last 34224 sectors (the PS5's).
+# m2disk clear DISK          removes a GPT left by the ps5 layout (the kernel would prefer it)
+# m2disk info DISK           a few sector starts, for bug reports
+# m2disk sum DISK            checksum of the two PS5 areas
+m2disk() {
+	python3 -I - "$@" <<'EOF'
+import hashlib, os, struct, sys, uuid, zlib
+S, MBR, TAIL, N, ES = 512, 65536, 34224, 32, 128
+ARR = N * ES // S
+op, dev = sys.argv[1:3]
+fd = os.open(dev, os.O_RDONLY if op in ("probe", "sum", "info") else os.O_RDWR)
+total = os.lseek(fd, 0, os.SEEK_END) // S
+last = total - 1 - TAIL
+rd = lambda lba, n=1: os.pread(fd, n * S, lba * S)
+def wr(lba, b):
+    end = lba + len(b) // S - 1
+    if lba < MBR or end > last or len(b) % S:
+        sys.exit(f"refusing to write sectors {lba}-{end}")
+    if os.pwrite(fd, b, lba * S) != len(b):
+        sys.exit("short write")
+if op == "probe":
+    head = os.pread(fd, 4 << 20, 0)
+    pc_types = {uuid.UUID(u).bytes_le for u in (
+        "0FC63DAF-8483-4772-8E79-3D69D8477DE4", "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+        "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE",
+        "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC",
+        "7C3457EF-0000-11AA-AA11-00306543ECAC", "0657FD6D-A4AB-43C4-84E5-0933C84B4F4F")}
+    if not any(head):
+        print("blank")
+    elif head[S:S + 8] == b"EFI PART":
+        types = {head[1024 + i * ES:1040 + i * ES] for i in range(128)} - {bytes(16)}
+        print("pc" if not types or types & pc_types else "ps5")
+    elif head[510:512] == b"\x55\xaa" and any(head[450 + i * 16] not in (0, 0xEE) for i in range(4)):
+        print("pc")
+    elif not any(head[4096:]):
+        print("blank")
+    else:
+        print("ps5")
+elif op == "info":
+    # first 32 bytes of the sectors that say what the drive is
+    for lba in (0, 1, 2, 8, 2048, 4096, MBR, MBR + 1, last, total - 1):
+        b = rd(lba)
+        print(f"  {lba:>12}  {b[:32].hex(' ', 4)}  {'empty' if not any(b) else ''.join(chr(c) if 32 < c < 127 else '.' for c in b[:32])}")
+    head = os.pread(fd, 32 << 20, 0)
+    print("  MiB with data in the first 32:", sum(any(head[i << 20:(i + 1) << 20]) for i in range(32)))
+elif op == "sum":
+    h = hashlib.sha256()
+    for a, b in ((0, MBR), (last + 1, total)):
+        while a < b:
+            n = min(8192, b - a); h.update(rd(a, n)); a += n
+    print(h.hexdigest())
+elif op == "clear":
+    if last > MBR + 2 * ARR + 4:
+        if rd(MBR + 1)[:8] == b"EFI PART":
+            wr(MBR, bytes(S * (2 + ARR)))
+        if rd(last)[:8] == b"EFI PART":
+            wr(last - ARR, bytes(S * (1 + ARR)))
+elif op == "write":
+    first, usable_end = MBR + 1 + ARR + 1, last - ARR - 1
+    p1 = (first + 2047) // 2048 * 2048
+    p2 = p1 + int(sys.argv[3]) * 2048
+    end = (usable_end + 1) // 2048 * 2048 - 1
+    if end - p2 < 4 * 1024 * 2048:
+        sys.exit("the drive is too small")
+    def ent(t, a, b, name):
+        return struct.pack("<16s16sQQQ72s", uuid.UUID(t).bytes_le, uuid.uuid4().bytes_le, a, b, 0, name.encode("utf-16-le"))
+    ents = (ent("C12A7328-F81F-11D2-BA4B-00A0C93EC93B", p1, p2 - 1, "boot")
+            + ent("0FC63DAF-8483-4772-8E79-3D69D8477DE4", p2, end, "root")).ljust(ARR * S, b"\0")
+    guid = uuid.uuid4().bytes_le
+    def hdr(my, alt, arr):
+        f = lambda c: struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, c, 0, my, alt, first,
+                                  usable_end, guid, arr, N, ES, zlib.crc32(ents))
+        return f(zlib.crc32(f(0))).ljust(S, b"\0")
+    size = min(last - MBR, 0xFFFFFFFF)
+    mbr = bytes(446) + struct.pack("<8BII", 0, 0, 0, 0, 0xEE, 0, 0, 0, MBR + 1, size) + bytes(48) + b"\x55\xaa"
+    wr(last - ARR, ents); wr(last, hdr(last, MBR + 1, last - ARR))
+    wr(MBR + 2, ents); wr(MBR + 1, hdr(MBR + 1, last, MBR + 2)); wr(MBR, mbr)
+    os.fsync(fd)
+    print(p1, p2 - p1); print(p2, end - p2 + 1)
 EOF
 }
 
@@ -205,13 +309,30 @@ EOF
 
 # --- checks ----------------------------------------------------------------------------------
 [ "$(id -u)" = 0 ] || die "run it as root: sudo bash $0 ${1:-}"
-for c in mkinitcpio blkid findmnt lsblk partx; do
+for c in mkinitcpio blkid findmnt lsblk partx blockdev; do
 	command -v "$c" >/dev/null || die "'$c' is missing"
 done
 
 # running from the target M.2? (then --here / in-place is the natural choice)
 rdisk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null || true)
 ON_M2=0; [ "/dev/$rdisk" = "$DISK" ] && ON_M2=1
+
+if [ "$MODE" = check ]; then
+	command -v python3 >/dev/null || die "'python3' is missing"
+	[ -b "$DISK" ] || die "$DISK not found. Is the M.2 detected? (start the PS5 with it inserted)"
+	probe=$(m2disk probe "$DISK") || die "couldn't read $DISK"
+	echo "M.2: $(lsblk -dno SIZE,MODEL "$DISK" | xargs)"
+	case "$probe" in
+		ps5) echo "Result: ps5  -> formatted by the PS5, the install keeps that (ps5 layout)." ;;
+		pc) echo "Result: pc  -> formatted by a PC or Linux. For a Gen4 drive: format it in the PS5 OS first." ;;
+		blank) echo "Result: blank  -> no format found. For a Gen4 drive: format it in the PS5 OS first." ;;
+	esac
+	lsblk -o NAME,START,SIZE,FSTYPE,LABEL "$DISK"
+	echo "Sector starts:"
+	m2disk info "$DISK"
+	echo "Nothing was changed."
+	exit 0
+fi
 
 # menu
 if [ "$MODE" = menu ]; then
@@ -232,10 +353,19 @@ fi
 [ "$MODE" = here ] && { run_here; exit 0; }
 
 # full/boot modes operate on the M.2 as a separate drive
+# the images up to 2026-12-20 come without these two
+need=""
+command -v sgdisk >/dev/null || need="$need gptfdisk"
+[ "$MODE" != full ] || command -v rsync >/dev/null || need="$need rsync"
+if [ -n "$need" ]; then
+	say "Installing missing tools:$need"
+	pacman -S --needed --noconfirm $need || pacman -Sy --needed --noconfirm $need ||
+		die "couldn't install$need. Check the internet connection. Nothing on the M.2 was changed."
+fi
 for c in sgdisk wipefs mkfs.vfat mkfs.ext4 systemd-machine-id-setup; do
 	command -v "$c" >/dev/null || die "'$c' is missing (needed for $MODE)"
 done
-[ "$MODE" = full ] && { command -v rsync >/dev/null || die "'rsync' is missing"; }
+[ "$MODE" = full ] && for c in rsync python3 addpart; do command -v "$c" >/dev/null || die "'$c' is missing"; done
 [ -b "$DISK" ] || die "$DISK not found. Is the M.2 detected? (start the PS5 with it inserted)"
 case "$DISK" in *[0-9]) P=${DISK}p ;; *) P=$DISK ;; esac
 BOOTP=${P}1
@@ -265,18 +395,56 @@ if [ "$MODE" = full ]; then
 	used=$(df -B1 --output=used "$SRC" | tail -1 | tr -d ' ')
 	size=$(lsblk -bdno SIZE "$DISK")
 	[ "$used" -lt $((size - 2 * 1024 * 1024 * 1024)) ] || die "this system ($((used / 1024 / 1024 / 1024)) GB) doesn't fit on $DISK"
+	probe=$(m2disk probe "$DISK") || die "couldn't read $DISK"
+	if [ "$LAYOUT" = auto ]; then
+		LAYOUT=plain; [ "$probe" = ps5 ] && LAYOUT=ps5
+	fi
 	echo
+	if [ "$LAYOUT" = ps5 ]; then
+		[ "$probe" = ps5 ] || die "this M.2 isn't formatted by the PS5. Format it in the PS5 OS first (Settings > Storage), then run this again. Nothing changed."
+		echo "Layout: ps5. The drive was formatted by the PS5: its header stays, Linux goes after it."
+	else
+		echo "Layout: plain. Insert this drive AFTER the PS logo at every start, or the PS5 OS asks to format it."
+		[ "$probe" = ps5 ] ||
+			echo "If the M.2 is always plugged in (Gen4): stop here, format it in the PS5 OS first, then run this again."
+	fi
+	echo
+	echo "PS5 GAMES on this drive are deleted too. Move them to internal storage first if you want to keep them."
 	echo "This ERASES everything on $DISK and copies this system to it ($((used / 1024 / 1024 / 1024)) GB used)."
 	printf 'Type ERASE to continue: '
 	read -r ans
 	[ "$ans" = ERASE ] || die "aborted, nothing changed"
 
-	say "Partitioning $DISK"
-	wipefs -aq "$DISK"
-	sgdisk -Z "$DISK" >/dev/null 2>&1
-	sgdisk -n1:0:+$BOOT_SIZE -t1:EF00 -c1:boot -n2:0:0 -t2:8300 -c2:root "$DISK" >/dev/null
+	say "Partitioning $DISK ($LAYOUT layout)"
 	partx -d "$DISK" 2>/dev/null || true
-	partx -a "$DISK"
+	if [ "$LAYOUT" = ps5 ]; then
+		sum=$(m2disk sum "$DISK")
+		parts=$(m2disk write "$DISK" "$BOOT_MIB") || die "writing the partition table failed"
+		[ "$(m2disk sum "$DISK")" = "$sum" ] || die "the PS5 header changed, stopping. Format the drive in the PS5 OS again."
+		blockdev --rereadpt "$DISK" 2>/dev/null || true
+		udevadm settle -t 10 || true
+		# normally the kernel has added them by now; make sure they are the new ones
+		n=1
+		while read -r start len; do
+			sys=/sys/class/block/$(basename "$P")$n
+			if [ -e "$sys" ]; then
+				[ "$(cat "$sys/start") $(cat "$sys/size")" = "$start $len" ] ||
+					die "the kernel still uses the old partitions. Restart and run this again."
+			else
+				addpart "$DISK" $n "$start" "$len"
+			fi
+			n=$((n + 1))
+		done <<< "$parts"
+	else
+		wipefs -aq "$DISK"
+		sgdisk -Z "$DISK" >/dev/null 2>&1 || true
+		m2disk clear "$DISK"
+		blockdev --rereadpt "$DISK" 2>/dev/null || true
+		sgdisk -n1:0:+${BOOT_MIB}M -t1:EF00 -c1:boot -n2:0:0 -t2:8300 -c2:root "$DISK" >/dev/null
+		partx -d "$DISK" 2>/dev/null || true
+		partx -a "$DISK"
+	fi
+	udevadm settle -t 10 || true
 	sleep 1
 	[ -b "$BOOTP" ] && [ -b "$ROOTP" ] || die "the new partitions didn't appear"
 	mkfs.vfat -F32 -n "$BOOT_LABEL" "$BOOTP" >/dev/null
@@ -311,6 +479,8 @@ if [ "$MODE" = full ]; then
 UUID=$ROOT_UUID / ext4 defaults,noatime 0 1
 UUID=$BOOT_UUID /boot/efi vfat defaults,fmask=0022,dmask=0022 0 2
 EOF
+	# grow-rootfs must never touch this partition table (it is full size already)
+	systemctl --root="$WORK/root" disable grow-rootfs.service >/dev/null 2>&1 || true
 	# a new machine id, so the M.2 copy and the USB system aren't the same machine on the network
 	rm -f "$WORK/root/etc/machine-id"
 	systemd-machine-id-setup --root="$WORK/root" >/dev/null
@@ -336,7 +506,8 @@ case " $CMDLINE " in *" console=ttyTitania0 "*) ;; *) CMDLINE="$CMDLINE console=
 case " $CMDLINE " in *modprobe.blacklist=moal*) ;; *) CMDLINE="$CMDLINE modprobe.blacklist=moal,mlan" ;; esac
 mount "$BOOTP" "$WORK/boot"
 cp "$USBBOOT/bzImage" "$WORK/boot/bzImage"
-mkinitcpio -c "$CONF" -S autodetect -k "$KVER" -g "$WORK/boot/initrd.img" > "$WORK/mk-m2.log" 2>&1 ||
+# -D: take the hooks from the M.2 system; a fresh USB system has no nvmescan (found by Aliakbar)
+mkinitcpio -D "$WORK/root/etc/initcpio" -D /usr/lib/initcpio -c "$CONF" -S autodetect -k "$KVER" -g "$WORK/boot/initrd.img" > "$WORK/mk-m2.log" 2>&1 ||
 	{ tail -20 "$WORK/mk-m2.log"; die "building the M.2 initrd failed"; }
 printf '%s\n' "$CMDLINE" > "$WORK/boot/cmdline.txt"
 sync
@@ -372,6 +543,9 @@ fi
 
 say "Done"
 echo "M.2:      $DISK, root UUID=$ROOT_UUID, kernel $KVER"
+if [ "$MODE" = full ] && [ "$LAYOUT" = ps5 ]; then
+	echo "          If the PS5 OS still asks to format the M.2: say no (it would erase Linux) and tell us."
+fi
 [ "$WANT_STARTER" = 1 ] && echo "Starter:  $USBBOOT/m2-starter/"
 cat <<EOF
 
