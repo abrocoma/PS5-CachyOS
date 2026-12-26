@@ -410,7 +410,7 @@ if [ -e /sys/power/mem_sleep ] || { [ "$KFAIL" = 0 ] && out Kernel | grep -q '^D
 	run Rest rest_files || { bad "Rest mode" "couldn't install its files"; why Rest; }
 	if grep -q 'S3_RESUME_ENABLED=1' "$CMD" 2>/dev/null; then
 		fw=$(sudo dmesg 2>/dev/null | sed -n 's/.*no offsets\{0,1\} for system software \([0-9.]*\).*/\1/p' | tail -1)
-		if grep -qw deep /sys/power/mem_sleep 2>/dev/null; then
+		if grep -qF "[deep]" /sys/power/mem_sleep 2>/dev/null; then
 			ok "Rest mode" "on: Sleep in the menu, wake with the power or PS button"
 		elif [ -n "$fw" ]; then
 			skip "Rest mode" "not supported on system software $fw (works on $REST_FW)"
