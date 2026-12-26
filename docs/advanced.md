@@ -34,7 +34,7 @@ Check the boot-order fix: `journalctl -b | grep -i "ordering cycle"` should retu
 
 ## Building your own kernel
 
-Not needed for the image. This is an example build of Linux 7.3.10 + ps5-linux-patches `770c0a6`, the source of the 7.3.10-pc8fe6 kernel (the exact source of each image's kernel is in `KERNEL-SOURCE.md` on its release page). It needs about **15 GB free** and takes **30-60 minutes** on the PS5. Add `usbc_dp.enable=0` to `cmdline.txt` first ([section 8](../README.md#drive-not-found-at-boot)), or a USB-C SSD drops off.
+Not needed for the image. This is an example build of Linux 7.3.11 + ps5-linux-patches `ec8fd5c`, the source of the 7.3.11-pc8fe7 kernel (the exact source of each image's kernel is in `KERNEL-SOURCE.md` on its release page). It needs about **15 GB free** and takes **30-60 minutes** on the PS5. Add `usbc_dp.enable=0` to `cmdline.txt` first ([section 8](../README.md#drive-not-found-at-boot)), or a USB-C SSD drops off.
 
 **1. Build tools**
 ```sh
@@ -44,28 +44,28 @@ sudo pacman -S --needed base-devel bc pahole cpio git
 **2. Get the sources** (keep this layout: the kernel config finds the video firmware in `../ps5-linux-patches/firmware`)
 ```sh
 mkdir -p ~/kernel && cd ~/kernel
-curl -LO https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz
-tar xf linux-7.3.10.tar.xz
+curl -LO https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.11.tar.xz
+tar xf linux-7.3.11.tar.xz
 git clone https://github.com/ps5-linux/ps5-linux-patches
-git -C ps5-linux-patches checkout 770c0a6
-# upstream's linux.patch is for 7.3.3; this one is ported to 7.3.10:
-curl -L -o linux.patch https://github.com/abrocoma/PS5-CachyOS/releases/download/kernel-7.3.10-pc8fe6/linux.patch
+git -C ps5-linux-patches checkout ec8fd5c
+# upstream's linux.patch is for 7.3.3; this one is ported to 7.3.11:
+curl -L -o linux.patch https://github.com/abrocoma/PS5-CachyOS/releases/download/kernel-7.3.11-pc8fe7/linux.patch
 ```
 
 **3. Patch, configure and build**
 ```sh
-cd ~/kernel/linux-7.3.10
+cd ~/kernel/linux-7.3.11
 patch -p1 < ../linux.patch
 for p in ~/PS5-CachyOS/patches/00{05,06,07,08,10,11}-*.patch; do patch -p1 < "$p"; done   # Pro Bluetooth, 75 Hz, Slim 1440p, LG 1440p (path to this repo)
 cp ../ps5-linux-patches/.config .config
-scripts/config --set-str LOCALVERSION "-ps5"    # names it 7.3.10-ps5, so it doesn't clash with the image's kernel
+scripts/config --set-str LOCALVERSION "-ps5"    # names it 7.3.11-ps5, so it doesn't clash with the image's kernel
 make olddefconfig
 make -j"$(nproc)" bzImage modules               # the long part
 ```
 
 **4. Install the modules and initramfs**
 ```sh
-KVER=$(make -s kernelrelease)                   # 7.3.10-ps5
+KVER=$(make -s kernelrelease)                   # 7.3.11-ps5
 sudo make modules_install INSTALL_MOD_STRIP=1   # stripped, or the initramfs grows to ~300 MB
 sudo mkinitcpio -k "$KVER" -g "/boot/efi/initrd-$KVER.img"
 sudo cp arch/x86/boot/bzImage "/boot/efi/bzImage-$KVER"
@@ -78,7 +78,7 @@ nmcli radio wifi off; sudo modprobe -r moal mlan; sudo modprobe -r btusb   # the
 sudo kexec -l "/boot/efi/bzImage-$KVER" --initrd="/boot/efi/initrd-$KVER.img" --command-line="$(cat /boot/efi/cmdline.txt)"
 sudo systemctl kexec
 ```
-Once it's up, check `uname -r` says `7.3.10-ps5`, then reinstall the Wi-Fi driver for it: `sudo ./install.sh` → **Wi-Fi driver**.
+Once it's up, check `uname -r` says `7.3.11-ps5`, then reinstall the Wi-Fi driver for it: `sudo ./install.sh` → **Wi-Fi driver**.
 
 **6. Make it the default** (only once the test worked)
 ```sh

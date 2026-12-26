@@ -3,7 +3,7 @@
 **Run a full Linux desktop and Steam on a jailbroken PS5.** Flash a ready-made image to a USB SSD, boot it, play.
 
 ![Firmware 13.60](https://img.shields.io/badge/PS5_firmware-13.60-0070d1)
-![Kernel 7.3.10](https://img.shields.io/badge/kernel-7.3.10-333)
+![Kernel 7.3.11](https://img.shields.io/badge/kernel-7.3.11-333)
 ![KDE Plasma 6.8](https://img.shields.io/badge/KDE_Plasma-6.8-1d99f3)
 ![Wayland](https://img.shields.io/badge/Wayland-yes-2ea44f)
 
@@ -197,7 +197,7 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 - **Turn it on:** Update PS5 CachyOS asks (default no), or add `S3_RESUME_ENABLED=1` to the end of the line in `/boot/efi/cmdline.txt`, then restart. Check: `cat /sys/power/mem_sleep` shows `[deep]`.
 - **Sleep** appears in the KDE menu and in Steam's power menu only when rest mode works. Without it, Sleep stays hidden (otherwise the PS5 would only half-sleep, which isn't tested).
 - After pressing Sleep it takes about 10 seconds before the console really rests; pressing the power button in that time does nothing.
-- The SSD can be on any port, also the front USB-C port. Wi-Fi should come back after waking (newer Wi-Fi driver); not tested here yet.
+- The SSD can be on any port, also the front USB-C port. Wi-Fi comes back after waking (tested on a launch model).
 - If the screen stays white after waking (seen at 1440p 144 Hz), the updater's wake fix switches TTYs once by itself; by hand: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd>, then <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F1</kbd>.
 - Turn it off: remove `S3_RESUME_ENABLED=1` from `cmdline.txt` and restart.
 
