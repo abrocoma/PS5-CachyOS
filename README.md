@@ -275,6 +275,7 @@ Some routers' DNS stalls on certain lookups, so websites and Steam take 5-10 sec
 - **[NotHavocc](https://github.com/NotHavocc)**: [PS5 Hardware Control](https://github.com/NotHavocc/ps5-hwcon-gui) app and [Decky plugin](https://github.com/NotHavocc/ps5-hwcon-plugin)
 - **[MassZero0](https://github.com/MassZero0/ps5-linux-cpuclock)**: found the SMU message for CPU P-states that `ps5-cpufreq` uses
 - **Slip-Up**: pairing export in the loader ([ps5-linux-loader #97](https://github.com/ps5-linux/ps5-linux-loader/pull/97))
+- **Aliakbar**: tested the [M.2 installer](m2linux) on a real Gen4 drive and found the missing `nvmescan` hook
 - **kadhtobi** and everyone who tested and reported issues, especially on the PS5 Pro and Slim
 
 This repo only collects the fixes I needed on top.
