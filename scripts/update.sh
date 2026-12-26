@@ -7,7 +7,8 @@
 # Run it as your normal user, NOT with sudo (it asks for the password itself).
 # It runs, in order:
 #   1. update-kernel.sh   newest PS5 kernel + modules + Wi-Fi driver (+ 12-bit colour fix)
-#   2. Fixes:            12-bit colour script only on FLAVA3 (PS5 Slim / VERDE got a colour tint)
+#   2. Fixes:            12-bit colour script only on FLAVA3 (PS5 Slim / VERDE got a colour tint),
+#                         Wi-Fi after a warm restart (kexec)
 #   3. update-extras.sh   Gaming Mode launcher (refresh rate in Steam, HDR on PS5 Fat/Pro, no Steam
 #                         update loop, performance overlay), desktop Steam -steamos3 override,
 #                         16-thread shader pre-caching, 12-bit colour default,
@@ -252,6 +253,12 @@ if [ "${1:-}" = "--rollback" ]; then
 	say "Gaming Mode extras"
 	fetch update-extras.sh | sudo sh -s -- --rollback
 	[ -f /usr/local/bin/ps5-color-depth.bak-update ] && sudo mv /usr/local/bin/ps5-color-depth.bak-update /usr/local/bin/ps5-color-depth && echo "Colour script restored."
+	if [ -f /etc/modprobe.d/ps5-wifi-order.conf ]; then
+		say "Wi-Fi start"
+		sudo rm -f /etc/modprobe.d/ps5-wifi-order.conf
+		[ -f /usr/local/sbin/ps5-stage-firmware.bak-update ] && sudo mv /usr/local/sbin/ps5-stage-firmware.bak-update /usr/local/sbin/ps5-stage-firmware
+		echo "Wi-Fi start restored."
+	fi
 	if [ -f "$CMD.bak-update" ]; then
 		say "Boot options"
 		sudo cp "$CMD.bak-update" "$CMD" && echo "Boot options restored."
@@ -322,10 +329,39 @@ fixes_step() {
 	fi
 	rm -f /tmp/ps5-color-depth.new
 }
-if run Fixes fixes_step; then
-	if out Fixes | grep -q 'colour script updated'; then ok "Fixes" "colour script updated"; else ok "Fixes" "nothing to fix"; fi
+# Wi-Fi after a warm restart: the chip has lost its PCI addresses and locks up when udev loads the
+# driver before they are back. ps5-stage-firmware puts them back and then loads the driver, so
+# udev has to leave it alone. Only where that script is the known one and runs at every start.
+SF=/usr/local/sbin/ps5-stage-firmware
+WO=/etc/modprobe.d/ps5-wifi-order.conf
+wifi_step() {
+	{ [ -f "$SF" ] && grep -q '^modprobe moal' "$SF" && systemctl is-enabled -q ps5-stage-firmware.service; } ||
+		{ echo "no ps5-stage-firmware service"; return 0; }
+	command -v setpci >/dev/null || { echo "setpci (pciutils) is missing"; return 1; }
+	for f in ps5-stage-firmware ps5-wifi-order.conf; do fetch "files/$f" > "/tmp/$f.new" && [ -s "/tmp/$f.new" ] || return 1; done
+	sh -n /tmp/ps5-stage-firmware.new || return 1
+	w=
+	# the script first: with only the blacklist nothing would put the addresses back
+	if ! cmp -s /tmp/ps5-stage-firmware.new "$SF"; then
+		{ [ -f "$SF.bak-update" ] || sudo cp -p "$SF" "$SF.bak-update"; } && sudo install -m 755 /tmp/ps5-stage-firmware.new "$SF" || return 1
+		w=1
+	fi
+	if ! cmp -s /tmp/ps5-wifi-order.conf.new "$WO"; then
+		sudo install -m 644 /tmp/ps5-wifi-order.conf.new "$WO" || return 1
+		w=1
+	fi
+	rm -f /tmp/ps5-stage-firmware.new /tmp/ps5-wifi-order.conf.new
+	[ -z "$w" ] || echo "Wi-Fi start fixed"
+}
+FIXED= FIXBAD=
+run Fixes fixes_step || FIXBAD=Fixes
+out Fixes | grep -q 'colour script updated' && FIXED="colour script updated"
+run WiFi wifi_step || FIXBAD="$FIXBAD WiFi"
+out WiFi | grep -q 'Wi-Fi start fixed' && FIXED="${FIXED:+$FIXED, }Wi-Fi after a warm restart"
+if [ -n "$FIXBAD" ]; then
+	bad "Fixes" "failed"; for f in $FIXBAD; do why "$f"; done
 else
-	bad "Fixes" "failed"; why Fixes
+	ok "Fixes" "${FIXED:-nothing to fix}"
 fi
 
 # 3. Gaming Mode and Steam extras

@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+FW=nxp/pcieuartiw620_combo_v1.bin
+if [ -f /run/ostree-booted ]; then
+    DST_DIR=/etc/firmware
+    echo "$DST_DIR" > /sys/module/firmware_class/parameters/path 2>/dev/null || true
+else
+    DST_DIR=/lib/firmware
+fi
+DST=$DST_DIR/$FW
+[ -e "$DST" ] || for d in /efi /boot/efi /boot; do
+    if [ -f "$d/lib/$FW" ]; then
+        install -Dm644 "$d/lib/$FW" "$DST"
+        break
+    fi
+done
+modprobe -r moal mlan 2>/dev/null || true
+
+# After a warm restart (kexec, m2linux hand-off) the Wi-Fi chip has lost its PCI
+# addresses. The driver would then reset it, which leaves it dead until a power-off
+# and holds up the boot for 70 s. Write back the addresses the kernel assigned.
+restore_bars() {
+    command -v setpci >/dev/null || return 0
+    for dev in /sys/bus/pci/devices/*; do
+        [ "$(cat "$dev/vendor")" = 0x1b4b ] && [ "$(cat "$dev/device")" = 0x2b56 ] || continue
+        slot=${dev##*/}
+        [ ! -e "$dev/driver" ] || continue
+        # the low 4 bits are fixed type flags: a lost address reads 0000000c
+        # no answer: the chip is locked up, only a power-off helps
+        bar=$(setpci -s "$slot" BASE_ADDRESS_0 2>/dev/null) || bar=
+        [ -n "$bar" ] || continue
+        [ $((0x$bar & ~0xf)) -eq 0 ] || continue
+        n=0
+        while read -r start _ flags; do
+            case $n in 0|2|4)
+                # 64-bit prefetchable memory, below 4 GB
+                [ $((start)) -gt 0 ] && [ $((start)) -lt 4294967296 ] || return 0
+                setpci -s "$slot" BASE_ADDRESS_$n="$(printf %x $((start | 0xc)))" BASE_ADDRESS_$((n + 1))=0
+            esac
+            n=$((n + 1)); [ $n -lt 6 ] || break
+        done < "$dev/resource"
+        echo "Wi-Fi: PCI addresses restored on $slot"
+    done
+}
+restore_bars || true
+
+modprobe moal 2>/dev/null || true
