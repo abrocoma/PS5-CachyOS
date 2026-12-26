@@ -7,7 +7,7 @@
 ![KDE Plasma 6.8](https://img.shields.io/badge/KDE_Plasma-6.8-1d99f3)
 ![Wayland](https://img.shields.io/badge/Wayland-yes-2ea44f)
 
-![KDE "About this System" on the PS5: kernel 7.3.8-pc8fe5, KDE Plasma 6.8.4, Qt 6.12.1 on Wayland, 16 × AMD Custom Zen 2 (Oberon), 8.3 GiB RAM (6 GB set as VRAM)](images/about-this-system-pc8fe5.png)
+![KDE "About this System" on the PS5: kernel 7.3.11-pc8fe7, KDE Plasma 6.8.4, Qt 6.12.1 on Wayland, 16 × AMD Custom Zen 2 (Oberon), 10.3 GiB RAM (4 GB set as VRAM)](images/about-this-system-pc8fe7.png)
 
 **Tested on** a PS5 launch model Digital Edition (CFI-1016B), firmware 13.60, [ps5-linux-loader](https://github.com/ps5-linux/ps5-linux-loader) (build `badfe48`, attached to the [latest release](https://github.com/abrocoma/PS5-CachyOS/releases/latest)), a 1 TB USB-C SSD, a 1440p 144 Hz monitor and a 4K 60 Hz TV. The image is built on the official [ps5-linux CachyOS image](https://github.com/ps5-linux/ps5-linux-image), see [Credits](#credits).
 
@@ -41,19 +41,19 @@ Linux runs entirely from an external SSD. Nothing is installed on the PS5's inte
 > [!CAUTION]
 > Flashing **erases the whole SSD**.
 
-**Download** `ps5-cachyos-7.3.8-pc8fe5.img.xz` (2 GB) from the [latest release](https://github.com/abrocoma/PS5-CachyOS/releases/latest). It's the official image with every fix from this guide installed: no black screens at 1080p/1440p, up to 144 Hz, FreeSync, desktop HDR, SteamOS-style Gaming Mode, Wi-Fi, DualSense reconnect, quiet fan curve, rest mode (experimental) and a one-click updater. After installing, run **Update PS5 CachyOS** once to get the newest kernel (7.3.10-pc8fe6).
+**Download** `ps5-cachyos-7.3.11-pc8fe7.img.xz` (2 GB) from the [latest release](https://github.com/abrocoma/PS5-CachyOS/releases/latest). It's the official image with every fix from this guide installed: no black screens at 1080p/1440p, up to 144 Hz, FreeSync, desktop HDR, SteamOS-style Gaming Mode, Wi-Fi, DualSense reconnect, quiet fan curve, rest mode (experimental) and a one-click updater. After installing, run **Update PS5 CachyOS** once to get the newest kernel (7.3.10-pc8fe6).
 
 ```sh
-wget https://github.com/abrocoma/PS5-CachyOS/releases/download/image-2026-12-20/ps5-cachyos-7.3.8-pc8fe5.img.xz
-wget https://github.com/abrocoma/PS5-CachyOS/releases/download/image-2026-12-20/ps5-cachyos-7.3.8-pc8fe5.img.xz.sha256
-sha256sum -c ps5-cachyos-7.3.8-pc8fe5.img.xz.sha256     # must say OK
+wget https://github.com/abrocoma/PS5-CachyOS/releases/download/image-2026-12-26/ps5-cachyos-7.3.11-pc8fe7.img.xz
+wget https://github.com/abrocoma/PS5-CachyOS/releases/download/image-2026-12-26/ps5-cachyos-7.3.11-pc8fe7.img.xz.sha256
+sha256sum -c ps5-cachyos-7.3.11-pc8fe7.img.xz.sha256     # must say OK
 ```
 
 **Flash it:**
 - **Windows / macOS:** extract the `.img.xz` to get the `.img` (Windows: [7-Zip](https://www.7-zip.org/); macOS: double-click it), then flash it with [balenaEtcher](https://etcher.balena.io/).
 - **Linux:** find the SSD with `lsblk` and write to the **whole disk** (`/dev/sdX`, not `/dev/sdX1`):
   ```sh
-  xzcat ps5-cachyos-7.3.8-pc8fe5.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+  xzcat ps5-cachyos-7.3.11-pc8fe7.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
   ```
 
 ## 2. Boot into Linux
