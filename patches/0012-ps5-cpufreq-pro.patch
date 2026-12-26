@@ -1,0 +1,50 @@
+diff --git a/drivers/ps5/ps5-cpufreq.c b/drivers/ps5/ps5-cpufreq.c
+index e4abc5aae..148f5ba1f 100644
+--- a/drivers/ps5/ps5-cpufreq.c
++++ b/drivers/ps5/ps5-cpufreq.c
+@@ -7,6 +7,8 @@
+  * (found by MassZero0, github.com/MassZero0/ps5-linux-cpuclock).  The P-state
+  * table itself is read from the standard P-state definition MSRs:
+  * P0 3200, P1 2560, P2 2327, P3 1969, P4 1829, P5 1600, P6 1280, P7 800 MHz.
++ * PS5 Pro: P0 3200, P1 2844, P2 2327, P3 1828, P4 1600, P5 1280 MHz; its SMU
++ * runs P6 and P7 requests at P5, so those two are left out (tested by Tobi).
+  *
+  * One policy per physical core (both SMT threads).  Boost (SMU universal
+  * mode, up to 3.5 GHz) is the global cpufreq "boost" switch.  The SMU remaps
+@@ -27,6 +29,7 @@
+ #define MSR_PSTATE_DEF_BASE	0xc0010064
+ #define PS5_NUM_PSTATES		8
+ #define PS5_NUM_CORES		8
++#define PS5_PRO_NUM_PSTATES	6	/* P6/P7 are clamped to P5 */
+ 
+ static struct cpufreq_frequency_table ps5_freq_table[PS5_NUM_PSTATES + 1];
+ static unsigned int ps5_core_khz[PS5_NUM_CORES];
+@@ -185,20 +188,24 @@ static void ps5_sync_boost_flag(void)
+ 
+ static int __init ps5_cpufreq_module_init(void)
+ {
+-	unsigned int i, n = 0;
++	unsigned int i, n = 0, num = PS5_NUM_PSTATES;
+ 	u64 def;
+ 
+ 	/*
+ 	 * 0x46: PS5 launch model. 0x48: PS5 Slim (CFI-2000, two consoles
+-	 * reported); same P-state table.
++	 * reported); same P-state table. 0x4d: PS5 Pro.
+ 	 */
+ 	if (boot_cpu_data.x86_vendor != X86_VENDOR_AMD || boot_cpu_data.x86 != 0x17 ||
+ 	    (boot_cpu_data.x86_model != 0x46 &&
+-	     boot_cpu_data.x86_model != 0x48))
++	     boot_cpu_data.x86_model != 0x48 &&
++	     boot_cpu_data.x86_model != 0x4d))
+ 		return -ENODEV;
+ 
++	if (boot_cpu_data.x86_model == 0x4d)
++		num = PS5_PRO_NUM_PSTATES;
++
+ 	/* P0 first: index order = P-state number. */
+-	for (i = 0; i < PS5_NUM_PSTATES; i++) {
++	for (i = 0; i < num; i++) {
+ 		if (rdmsrq_safe(MSR_PSTATE_DEF_BASE + i, &def) || !(def & BIT_ULL(63)))
+ 			continue;
+ 		ps5_freq_table[n].frequency = pstate_khz(def);

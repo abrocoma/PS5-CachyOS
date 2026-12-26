@@ -185,7 +185,7 @@ Values reset at every boot. Only lower the curve if your console's cooling is in
 
 **PS5 Hardware Control:** [NotHavocc](https://github.com/NotHavocc)'s app ([ps5-hwcon-gui](https://github.com/NotHavocc/ps5-hwcon-gui)) shows temperatures, clocks, fan and estimated CPU/GPU power with history charts, and sets the fan, GPU clock, LED colour and more. Open it from the app menu; it asks for your password. Changing the fan curve in it replaces the image's quiet curve until the next restart. Its CPU page works with the CPU frequency driver in kernel 7.3.5-pc8fe3 or newer (see below). For Gaming Mode there's the Decky version, [ps5-hwcon-plugin](https://github.com/NotHavocc/ps5-hwcon-plugin).
 
-**CPU frequency:** from kernel 7.3.5-pc8fe3 (Update PS5 CachyOS installs it) the CPU speeds up and slows down with load like on a PC: `/sys/devices/system/cpu/cpufreq` with the usual governors (default `schedutil`) and a `boost` switch. Boost on (the default with CPU boost installed): every core at 3.5 GHz, for gaming. Boost off: 800 MHz-3.2 GHz with the load, cooler and quieter on the desktop: `echo 0 | sudo tee /sys/devices/system/cpu/cpufreq/boost`. Driver: `ps5-cpufreq` from ps5-linux-patches ([#87](https://github.com/ps5-linux/ps5-linux-patches/pull/87)), PS5 and Slim, including Slim model 0x48 from kernel 7.3.8-pc8fe4 (not the Pro yet).
+**CPU frequency:** from kernel 7.3.5-pc8fe3 (Update PS5 CachyOS installs it) the CPU speeds up and slows down with load like on a PC: `/sys/devices/system/cpu/cpufreq` with the usual governors (default `schedutil`) and a `boost` switch. Boost on (the default with CPU boost installed): every core at 3.5 GHz, for gaming. Boost off: 800 MHz-3.2 GHz with the load, cooler and quieter on the desktop: `echo 0 | sudo tee /sys/devices/system/cpu/cpufreq/boost`. Driver: `ps5-cpufreq` from ps5-linux-patches ([#87](https://github.com/ps5-linux/ps5-linux-patches/pull/87)), PS5 and Slim, including Slim model 0x48 from kernel 7.3.8-pc8fe4, and the Pro from kernel 7.3.11-pc8fe8 (1.28-3.2 GHz, boost 3.5 GHz). Apps show 3.2 GHz as the maximum; boost comes on top of it.
 
 **Video:** Firefox and Chrome use hardware video decode. The APU has **no AV1 decode**, so use the enhanced-h264ify extension for YouTube. KDE can't show GPU load; use `nvtop`.
 
@@ -276,7 +276,8 @@ Some routers' DNS stalls on certain lookups, so websites and Steam take 5-10 sec
 - **[MassZero0](https://github.com/MassZero0/ps5-linux-cpuclock)**: found the SMU message for CPU P-states that `ps5-cpufreq` uses
 - **Slip-Up**: pairing export in the loader ([ps5-linux-loader #97](https://github.com/ps5-linux/ps5-linux-loader/pull/97))
 - **Aliakbar**: tested the [M.2 installer](m2linux) on a real Gen4 drive and found the missing `nvmescan` hook
-- **kadhtobi** and everyone who tested and reported issues, especially on the PS5 Pro and Slim
+- **kadhtobi**: CPU frequency tests on the PS5 Pro
+- Everyone who tested and reported issues, especially on the PS5 Pro and Slim
 
 This repo only collects the fixes I needed on top.
 
