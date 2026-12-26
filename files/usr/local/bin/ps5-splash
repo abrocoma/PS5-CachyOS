@@ -8,6 +8,13 @@
 #   ps5-splash --pending               redraw if a switch marked one (no-op at boot)
 #   sudo ps5-splash --build            rebuild .raw files after replacing the PNGs
 # Pictures: /usr/local/share/ps5-splash/{gaming,desktop}.png (PNG, 1920x1080).
+# Moving light: gaming-loop.png (same for desktop) holds 12 strips of 1920x112, one below the
+# other. They are drawn over the picture at row TOP, left to right, until the new mode has
+# taken over. Without a -loop.png the picture simply stands still.
+# FRAMES = how many of the 12 are used per pass (12, 6, 4 or 3); PASS = seconds per pass.
+FRAMES=12
+PASS=0.8
+TOP=612
 DIR=/usr/local/share/ps5-splash
 FB=/dev/fb0
 SYS=/sys/class/graphics/fb0
@@ -16,13 +23,18 @@ PENDING=/tmp/ps5-splash-pending-$(id -u)
 case "${1-}" in
 --build)
     python3 -I - "$DIR" <<'PY'
-import sys
+import glob, os, sys
 from PIL import Image
 d = sys.argv[1]
+def raw(im): return im.convert("RGB").convert("RGBX").tobytes("raw", "BGRX")
 for n in ("gaming", "desktop"):
+    for old in glob.glob(f"{d}/{n}*.raw"): os.remove(old)
     im = Image.open(f"{d}/{n}.png").convert("RGB").resize((1920, 1080), Image.LANCZOS)
-    open(f"{d}/{n}.raw", "wb").write(im.convert("RGBX").tobytes("raw", "BGRX"))
-    print("built", n)
+    open(f"{d}/{n}.raw", "wb").write(raw(im))
+    loop = f"{d}/{n}-loop.png"
+    if os.path.exists(loop):
+        open(f"{d}/{n}-loop.raw", "wb").write(raw(Image.open(loop)))
+    print("built", n, "with moving light" if os.path.exists(loop) else "")
 PY
     exit ;;
 --pending)
@@ -53,4 +65,29 @@ done
 # Hide the console cursor and text, then draw.
 printf '\033[?25l\033[2J\033[H' >/dev/tty1 2>/dev/null
 cat "$raw" >"$FB" 2>/dev/null
+# Moving light, in the background. Steam needs 5-9 s from the compositor start to
+# its first picture, so go on for 20 s after it appears (once it owns the screen, writes
+# to the console buffer aren't visible). Never longer than 60 s. The position comes from
+# the clock, so two of these running at the same time draw the same picture.
+[ -r "$DIR/$which-loop.raw" ] || exit 0
+setsid python3 -I - "$DIR/$which-loop.raw" "$FB" "$FRAMES" "$PASS" "$TOP" >/dev/null 2>&1 <<'PY' &
+import subprocess, sys, time
+raw, fb, use, span, top = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4]), int(sys.argv[5])
+data = open(raw, "rb").read()
+size = len(data) // 12
+strips = [data[i * size:(i + 1) * size] for i in range(0, 12, 12 // use)]
+use, step = len(strips), span / len(strips)
+comp = ["pgrep", "-x", "gamescope|gamescope-wl|kwin_wayland|kwin_wayland_wr"]
+end, seen, check = time.monotonic() + 60, False, 0
+with open(fb, "r+b", buffering=0) as f:
+    while time.monotonic() < end:
+        now = time.time()
+        f.seek(top * 7680)
+        f.write(strips[int(now / step) % use])
+        if not seen and time.monotonic() >= check:
+            check = time.monotonic() + 0.5
+            if subprocess.run(comp, stdout=subprocess.DEVNULL).returncode == 0:
+                seen, end = True, time.monotonic() + 20
+        time.sleep(step - time.time() % step)
+PY
 exit 0

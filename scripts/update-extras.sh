@@ -23,7 +23,7 @@
 #   - PS5 OS pairing import (ps5-bt-sync): controllers paired in PS5 OS also work in Linux, with a
 #     loader that exports them.
 #   - PS5 Pro internal Bluetooth services (needs kernel 7.3.5-pc8fe or newer).
-#   - "Gaming Mode" / "Desktop" picture instead of console text while switching modes.
+#   - "Gaming Mode" / "Desktop Mode" picture with a moving light instead of console text while switching modes.
 # Needs the SteamOS-style Gaming Mode of the 2026-11-10 image or newer. The Gaming Mode launcher
 # /usr/bin/gamescope-session-ps5 is replaced only if it's a known image version (or with --force);
 # the old one is kept as .bak-extras for --rollback.
@@ -51,7 +51,8 @@ BTCONF=/etc/bluetooth/main.conf
 VIOLA_FILES="etc/udev/rules.d/50-viola-bt-power.rules etc/modprobe.d/viola-btusb.conf
  usr/local/sbin/ps5-viola-bt-reset etc/systemd/system/ps5-viola-bt-reset.service
  usr/local/sbin/ps5-viola-bt-revive etc/systemd/system/ps5-viola-bt-revive.service"
-SPLASH_FILES="usr/local/bin/ps5-splash usr/local/share/ps5-splash/gaming.png usr/local/share/ps5-splash/desktop.png"
+SPLASH_FILES="usr/local/bin/ps5-splash usr/local/share/ps5-splash/gaming.png usr/local/share/ps5-splash/desktop.png
+ usr/local/share/ps5-splash/gaming-loop.png usr/local/share/ps5-splash/desktop-loop.png"
 SPLASH_HOOKED="/usr/local/bin/ps5-warm-desktop /usr/bin/steamos-session-select /etc/profile.d/ps5-tty-session.sh"
 SYNC=/usr/local/libexec/ps5-bt-sync
 SYNC_URL=https://raw.githubusercontent.com/ps5-linux/ps5-linux-patches/c8fe83a/bluetooth/ps5-bt-sync
